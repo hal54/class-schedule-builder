@@ -141,3 +141,10 @@ textarea.cell{width:100%;resize:vertical}
 .sb-group{margin-bottom:12px}.sb-group header{gap:10px;flex-wrap:wrap}.sb-title{display:flex;gap:8px;align-items:center}.sb-actions{display:flex;gap:6px}
 .sb-list li{align-items:center}.spacer{flex:1}
 .inlinefield{margin:4px 0 6px;max-width:100%}
+.fbtn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}.fbtn .badge{background:var(--accent);color:var(--accent-fg)}
+.fpanel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+.fhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}.fcount{margin-left:auto;font-weight:400;font-size:12px}
+.frule{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fwhere{width:44px;color:var(--muted);font-size:12px}
+.frule .cell{min-width:120px}.frule .combo{min-width:180px}.rv-none{font-size:12px}
+.ffoot{display:flex;gap:8px}.fempty{font-size:13px}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:12px}

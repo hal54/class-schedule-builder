@@ -152,6 +152,61 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
 }
 
 /* =====================================================================
+   Advanced filter panel
+===================================================================== */
+function RuleValue({ rule, attrOptions, onChange }) {
+  const f = fieldDef(rule.field);
+  if (!needsValue(rule.op)) return <span className="muted rv-none">no value needed</span>;
+  if (f.type === "time") return <TimeInput value={rule.val === "" ? null : +rule.val} label="Time" onCommit={(m) => onChange(m == null ? "" : String(m))} />;
+  if (f.type === "enum" || f.type === "day") return (
+    <select className="cell" value={rule.val} onChange={(e) => onChange(e.target.value)} aria-label="Value">
+      <option value="">Choose…</option>{f.options.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+    </select>);
+  if (f.type === "set") return (
+    <select className="cell" value={rule.val} onChange={(e) => onChange(e.target.value)} aria-label="Value">
+      <option value="">Choose…</option>{attrOptions.map((a) => <option key={a} value={a}>{a}</option>)}
+    </select>);
+  return f.vocab
+    ? <Combo kind={f.vocab} value={rule.val} placeholder="Pick or type" onCommit={(v) => onChange(v)} />
+    : <input className="cell" value={rule.val} placeholder="Type a value" onChange={(e) => onChange(e.target.value)} />;
+}
+function FilterPanel({ filter, setFilter, attrOptions, onClose, matchCount, total }) {
+  const upd = (id, p) => setFilter((f) => ({ ...f, rules: f.rules.map((x) => (x.id === id ? { ...x, ...p } : x)) }));
+  return (
+    <div className="fpanel" role="region" aria-label="Advanced filters">
+      <div className="fhead">
+        <span>Show sections that match</span>
+        <div className="seg small" role="group" aria-label="Match mode">
+          {[["and", "all"], ["or", "any"]].map(([k, l]) => <button key={k} type="button" className={filter.mode === k ? "on" : ""} aria-pressed={filter.mode === k} onClick={() => setFilter((f) => ({ ...f, mode: k }))}>{l}</button>)}
+        </div>
+        <span>of these rules</span>
+        <span className="muted fcount">{matchCount} of {total} shown</span>
+        <button className="icon" onClick={onClose} aria-label="Close filters">✕</button>
+      </div>
+      {filter.rules.length ? filter.rules.map((rule, i) => {
+        const f = fieldDef(rule.field);
+        return (
+          <div key={rule.id} className="frule">
+            <span className="fwhere">{i === 0 ? "Where" : filter.mode === "or" ? "or" : "and"}</span>
+            <select className="cell" aria-label="Field" value={rule.field} onChange={(e) => { const nf = fieldDef(e.target.value); upd(rule.id, { field: nf.k, op: OPS[nf.type][0][0], val: "" }); }}>
+              {FILTER_FIELDS.map((x) => <option key={x.k} value={x.k}>{x.label}</option>)}
+            </select>
+            <select className="cell" aria-label="Operator" value={rule.op} onChange={(e) => upd(rule.id, { op: e.target.value })}>
+              {OPS[f.type].map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            </select>
+            <RuleValue rule={rule} attrOptions={attrOptions} onChange={(v) => upd(rule.id, { val: v })} />
+            <button className="icon" aria-label="Remove rule" onClick={() => setFilter((x) => ({ ...x, rules: x.rules.filter((y) => y.id !== rule.id) }))}>✕</button>
+          </div>);
+      }) : <div className="muted fempty">No rules yet. Add one to narrow the calendar, grid and standby list.</div>}
+      <div className="ffoot">
+        <button className="btn small" onClick={() => setFilter((f) => ({ ...f, rules: [...f.rules, newRule()] }))}>+ Add rule</button>
+        {filter.rules.length ? <button className="btn small" onClick={() => setFilter((f) => ({ ...f, rules: [] }))}>Clear all</button> : null}
+      </div>
+    </div>
+  );
+}
+
+/* =====================================================================
    Standby tab: plan ahead, release in waves
 ===================================================================== */
 function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive, onCopy, onAdd }) {

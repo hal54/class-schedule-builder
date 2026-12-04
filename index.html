@@ -145,6 +145,13 @@ textarea.cell{width:100%;resize:vertical}
 .sb-group{margin-bottom:12px}.sb-group header{gap:10px;flex-wrap:wrap}.sb-title{display:flex;gap:8px;align-items:center}.sb-actions{display:flex;gap:6px}
 .sb-list li{align-items:center}.spacer{flex:1}
 .inlinefield{margin:4px 0 6px;max-width:100%}
+.fbtn.on{background:var(--accent-soft);border-color:var(--accent);color:var(--accent)}.fbtn .badge{background:var(--accent);color:var(--accent-fg)}
+.fpanel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;display:flex;flex-direction:column;gap:8px}
+.fhead{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-weight:600}.fcount{margin-left:auto;font-weight:400;font-size:12px}
+.frule{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.fwhere{width:44px;color:var(--muted);font-size:12px}
+.frule .cell{min-width:120px}.frule .combo{min-width:180px}.rv-none{font-size:12px}
+.ffoot{display:flex;gap:8px}.fempty{font-size:13px}
+.fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:12px}
 
 </style>
 <div id="root"></div>
@@ -503,6 +510,88 @@ function assignLanes(items) {
     cl.forEach((it) => placed.push({ ...it, lane: laneOf.get(it), laneCount: lanes.length }));
   }
   return placed;
+}
+const OPS = {
+  text: [["is", "is"], ["isnot", "is not"], ["contains", "contains"], ["notcontains", "does not contain"], ["empty", "is empty"], ["notempty", "is not empty"]],
+  enum: [["is", "is"], ["isnot", "is not"]],
+  day: [["includes", "meets on"], ["excludes", "does not meet on"], ["empty", "has no days"]],
+  set: [["includes", "includes"], ["excludes", "does not include"], ["empty", "is empty"], ["notempty", "is not empty"]],
+  time: [["before", "is before"], ["after", "is after"], ["is", "is at"]]
+};
+const FILTER_FIELDS = [
+  { k: "room", label: "Room", type: "text", vocab: "rooms", get: (r) => r.room },
+  { k: "name", label: "Professor", type: "text", vocab: "instructors", get: (r) => r.name },
+  { k: "course", label: "Course", type: "text", vocab: "courses", get: (r) => r.courseCode },
+  { k: "program", label: "Program", type: "text", vocab: "programs", get: (r) => progOf(r.courseCode) },
+  { k: "section", label: "Section", type: "text", get: (r) => r.section },
+  { k: "days", label: "Day", type: "day", options: DAYS.slice(0, 6).map((d) => [d, DAY_NAME[d]]), get: (r) => splitDays(r.days) },
+  { k: "start", label: "Start time", type: "time", get: (r) => r.start },
+  { k: "end", label: "End time", type: "time", get: (r) => r.end },
+  { k: "status", label: "Status", type: "enum", options: [["A", "A \xB7 Active"], ["S", "S \xB7 Standby"], ["C", "C \xB7 Cancel"]], get: (r) => r.status },
+  { k: "mode", label: "Mode", type: "enum", options: [["P", "In person"], ["OS", "Online sync"], ["OA", "Online async"]], get: (r) => r.mode },
+  { k: "attr", label: "Attribute", type: "set", options: null, get: (r) => r.attr.split("/").filter(Boolean) },
+  { k: "combined", label: "Combined", type: "text", vocab: "combined", get: (r) => r.combined },
+  { k: "release", label: "Release", type: "text", vocab: "releases", get: (r) => r.release || "" },
+  { k: "state", label: "Change state", type: "enum", options: [["new", "New"], ["changed", "Changed"], ["same", "Unchanged"]], get: (r) => r.isNew ? "new" : isChanged(r) ? "changed" : "same" },
+  { k: "issues", label: "Issues", type: "enum", options: [["err", "Errors"], ["warn", "Warnings only"], ["none", "None"]], get: null }
+];
+const fieldDef = (k) => FILTER_FIELDS.find((f) => f.k === k) || FILTER_FIELDS[0];
+const needsValue = (op) => op !== "empty" && op !== "notempty";
+const ruleActive = (rule) => {
+  var _a;
+  return !needsValue(rule.op) || String((_a = rule.val) != null ? _a : "") !== "";
+};
+const newRule = (field = "room") => ({ id: uid(), field, op: OPS[fieldDef(field).type][0][0], val: "" });
+function matchRule(r, rule, issues) {
+  var _a;
+  const f = fieldDef(rule.field);
+  const val = String((_a = rule.val) != null ? _a : "").trim().toLowerCase();
+  const eq = (a) => String(a != null ? a : "").trim().toLowerCase() === val;
+  if (f.k === "issues") {
+    const l = issues.get(r.id), w = !l ? "none" : l.some((m) => m.level === "err") ? "err" : "warn";
+    return rule.op === "is" ? w === rule.val : w !== rule.val;
+  }
+  const v = f.get(r);
+  switch (rule.op) {
+    case "is":
+      return f.type === "time" ? v != null && v === +rule.val : eq(v);
+    case "isnot":
+      return !eq(v);
+    case "contains":
+      return String(v != null ? v : "").toLowerCase().includes(val);
+    case "notcontains":
+      return !String(v != null ? v : "").toLowerCase().includes(val);
+    case "empty":
+      return Array.isArray(v) ? !v.length : v == null || String(v).trim() === "";
+    case "notempty":
+      return Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== "";
+    case "includes":
+      return v.some((x) => String(x).toLowerCase() === val);
+    case "excludes":
+      return !v.some((x) => String(x).toLowerCase() === val);
+    case "before":
+      return v != null && v < +rule.val;
+    case "after":
+      return v != null && v > +rule.val;
+    default:
+      return true;
+  }
+}
+function applyFilter(rows, filter, issues) {
+  const rules = (filter.rules || []).filter(ruleActive);
+  if (!rules.length) return rows;
+  return rows.filter((r) => filter.mode === "or" ? rules.some((x) => matchRule(r, x, issues)) : rules.every((x) => matchRule(r, x, issues)));
+}
+function ruleText(rule) {
+  const f = fieldDef(rule.field);
+  const op = (OPS[f.type].find((o) => o[0] === rule.op) || [, rule.op])[1];
+  let v = "";
+  if (needsValue(rule.op)) {
+    if (f.type === "time") v = fmt12(+rule.val);
+    else if (f.options) v = (f.options.find((o) => o[0] === rule.val) || [, rule.val])[1];
+    else v = rule.val;
+  }
+  return `${f.label} ${op}${v ? " " + v : ""}`;
 }
 const cellText = (v) => {
   if (v == null) return "";
@@ -1101,6 +1190,24 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
     } })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("start"), value: r.start, label: "Start", onCommit: (m) => onPatch(r.id, { start: m, ...m != null && r.end != null && r.end <= m ? { end: m + 75 } : {} }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("end"), value: r.end, label: "End", onCommit: (m) => onPatch(r.id, { end: m }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "rooms", className: cls("room"), value: r.room, width: 104, onCommit: (v) => onPatch(r.id, { room: normRoom(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "cell " + cls("mode"), value: r.mode, onChange: (e) => onPatch(r.id, { mode: e.target.value }), "aria-label": "Mode" }, MODES.map((m) => /* @__PURE__ */ React.createElement("option", { key: m.code }, m.code)))), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { className: cls("attr"), value: r.attr, width: 96, upper: true, onCommit: (v) => onPatch(r.id, { attr: normAttr(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "instructors", className: cls("name"), value: r.name, width: 140, onCommit: (v) => onPatch(r.id, { name: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "combined", className: cls("combined"), value: r.combined, width: 120, onCommit: (v) => onPatch(r.id, { combined: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, r.status === "S" ? /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: r.release || "", width: 100, placeholder: "Wave", onCommit: (v) => onPatch(r.id, { release: v.trim() }) }) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, r.isNew ? /* @__PURE__ */ React.createElement("span", { className: "crhr" }, /* @__PURE__ */ React.createElement(CommitInput, { value: r.cr, width: 34, onCommit: (v) => onPatch(r.id, { cr: v.trim() }) }), /* @__PURE__ */ React.createElement(CommitInput, { value: r.hr, width: 34, onCommit: (v) => onPatch(r.id, { hr: v.trim() }) })) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { value: r.note, width: 130, placeholder: isChanged(r) ? "add a note" : "", onCommit: (v) => onPatch(r.id, { note: v }) })), /* @__PURE__ */ React.createElement("td", { className: "acts" }, /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Edit details", "aria-label": "Edit details", onClick: () => onOpen(r.id) }, "\u270E"), /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Duplicate as a new section", "aria-label": "Duplicate", onClick: () => onDup(r.id) }, "\u29C9"), r.isNew ? /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Delete", "aria-label": "Delete", onClick: () => onDelete(r.id) }, "\u{1F5D1}") : isChanged(r) ? /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Revert to proof", "aria-label": "Revert", onClick: () => onRevert(r.id) }, "\u21BA") : r.status !== "C" ? /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Cancel section", "aria-label": "Cancel section", onClick: () => onCancel(r.id) }, "\u2298") : null)), iss ? /* @__PURE__ */ React.createElement("tr", { className: "msgrow" }, /* @__PURE__ */ React.createElement("td", { colSpan: 15 }, /* @__PURE__ */ React.createElement(Msgs, { list: iss }))) : null);
   }))));
 }
+function RuleValue({ rule, attrOptions, onChange }) {
+  const f = fieldDef(rule.field);
+  if (!needsValue(rule.op)) return /* @__PURE__ */ React.createElement("span", { className: "muted rv-none" }, "no value needed");
+  if (f.type === "time") return /* @__PURE__ */ React.createElement(TimeInput, { value: rule.val === "" ? null : +rule.val, label: "Time", onCommit: (m) => onChange(m == null ? "" : String(m)) });
+  if (f.type === "enum" || f.type === "day") return /* @__PURE__ */ React.createElement("select", { className: "cell", value: rule.val, onChange: (e) => onChange(e.target.value), "aria-label": "Value" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "Choose\u2026"), f.options.map(([k, l]) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, l)));
+  if (f.type === "set") return /* @__PURE__ */ React.createElement("select", { className: "cell", value: rule.val, onChange: (e) => onChange(e.target.value), "aria-label": "Value" }, /* @__PURE__ */ React.createElement("option", { value: "" }, "Choose\u2026"), attrOptions.map((a) => /* @__PURE__ */ React.createElement("option", { key: a, value: a }, a)));
+  return f.vocab ? /* @__PURE__ */ React.createElement(Combo, { kind: f.vocab, value: rule.val, placeholder: "Pick or type", onCommit: (v) => onChange(v) }) : /* @__PURE__ */ React.createElement("input", { className: "cell", value: rule.val, placeholder: "Type a value", onChange: (e) => onChange(e.target.value) });
+}
+function FilterPanel({ filter, setFilter, attrOptions, onClose, matchCount, total }) {
+  const upd = (id, p) => setFilter((f) => ({ ...f, rules: f.rules.map((x) => x.id === id ? { ...x, ...p } : x) }));
+  return /* @__PURE__ */ React.createElement("div", { className: "fpanel", role: "region", "aria-label": "Advanced filters" }, /* @__PURE__ */ React.createElement("div", { className: "fhead" }, /* @__PURE__ */ React.createElement("span", null, "Show sections that match"), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Match mode" }, [["and", "all"], ["or", "any"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: filter.mode === k ? "on" : "", "aria-pressed": filter.mode === k, onClick: () => setFilter((f) => ({ ...f, mode: k })) }, l))), /* @__PURE__ */ React.createElement("span", null, "of these rules"), /* @__PURE__ */ React.createElement("span", { className: "muted fcount" }, matchCount, " of ", total, " shown"), /* @__PURE__ */ React.createElement("button", { className: "icon", onClick: onClose, "aria-label": "Close filters" }, "\u2715")), filter.rules.length ? filter.rules.map((rule, i) => {
+    const f = fieldDef(rule.field);
+    return /* @__PURE__ */ React.createElement("div", { key: rule.id, className: "frule" }, /* @__PURE__ */ React.createElement("span", { className: "fwhere" }, i === 0 ? "Where" : filter.mode === "or" ? "or" : "and"), /* @__PURE__ */ React.createElement("select", { className: "cell", "aria-label": "Field", value: rule.field, onChange: (e) => {
+      const nf = fieldDef(e.target.value);
+      upd(rule.id, { field: nf.k, op: OPS[nf.type][0][0], val: "" });
+    } }, FILTER_FIELDS.map((x) => /* @__PURE__ */ React.createElement("option", { key: x.k, value: x.k }, x.label))), /* @__PURE__ */ React.createElement("select", { className: "cell", "aria-label": "Operator", value: rule.op, onChange: (e) => upd(rule.id, { op: e.target.value }) }, OPS[f.type].map(([k, l]) => /* @__PURE__ */ React.createElement("option", { key: k, value: k }, l))), /* @__PURE__ */ React.createElement(RuleValue, { rule, attrOptions, onChange: (v) => upd(rule.id, { val: v }) }), /* @__PURE__ */ React.createElement("button", { className: "icon", "aria-label": "Remove rule", onClick: () => setFilter((x) => ({ ...x, rules: x.rules.filter((y) => y.id !== rule.id) })) }, "\u2715"));
+  }) : /* @__PURE__ */ React.createElement("div", { className: "muted fempty" }, "No rules yet. Add one to narrow the calendar, grid and standby list."), /* @__PURE__ */ React.createElement("div", { className: "ffoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => setFilter((f) => ({ ...f, rules: [...f.rules, newRule()] })) }, "+ Add rule"), filter.rules.length ? /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear all") : null));
+}
 function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive, onCopy, onAdd }) {
   const groups = useMemo(() => {
     const m = /* @__PURE__ */ new Map();
@@ -1156,11 +1263,13 @@ function App() {
   const [store, setStore] = useState({ db: null, uid: null });
   const [err, setErr] = useState("");
   const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
-  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [] });
+  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [] });
   const [showSettings, setShowSettings] = useState(false);
   const [focusDay, setFocusDay] = useState(null);
   const [sbMode, setSbMode] = useState("show");
   const [addFilter, setAddFilter] = useState("all");
+  const [filter, setFilter] = useState({ mode: "and", rules: [] });
+  const [filterOpen, setFilterOpen] = useState(false);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -1214,7 +1323,8 @@ function App() {
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
         setSettings(saved.settings || { programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
-        if (saved.vocabExtra) setVocabExtra(saved.vocabExtra);
+        if (saved.vocabExtra) setVocabExtra({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [], ...saved.vocabExtra });
+        if (saved.filter && saved.filter.rules) setFilter(saved.filter);
       }
       setReady(true);
     })();
@@ -1226,7 +1336,7 @@ function App() {
     if (!ready) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
-      const doc = { rows, proofB64: proofBuf ? b64(proofBuf) : "", proofName, term, dept, autoOn, settings, vocabExtra, savedAt: Date.now() };
+      const doc = { rows, proofB64: proofBuf ? b64(proofBuf) : "", proofName, term, dept, autoOn, settings, vocabExtra, filter, savedAt: Date.now() };
       try {
         localStorage.setItem(LS_KEY, JSON.stringify(doc));
       } catch (e) {
@@ -1237,7 +1347,7 @@ function App() {
       }
     }, 900);
     return () => clearTimeout(saveTimer.current);
-  }, [rows, proofBuf, proofName, term, dept, autoOn, settings, vocabExtra, ready, store]);
+  }, [rows, proofBuf, proofName, term, dept, autoOn, settings, vocabExtra, filter, ready, store]);
   const allProgs = useMemo(() => {
     const m = {};
     rows.forEach((r) => {
@@ -1256,9 +1366,10 @@ function App() {
       instructors: u("instructors", rows.map((r) => r.name)),
       courses: u("courses", rows.map((r) => r.courseCode)),
       combined: u("combined", rows.map((r) => r.combined)),
-      releases: u("releases", rows.map((r) => releaseOf(r)))
+      releases: u("releases", rows.map((r) => releaseOf(r))),
+      programs: u("programs", [...settings.programs, ...rows.map((r) => progOf(r.courseCode))])
     };
-  }, [rows, vocabExtra]);
+  }, [rows, vocabExtra, settings.programs]);
   useEffect(() => {
     if (!ready) return;
     setVocabExtra((x) => {
@@ -1283,7 +1394,7 @@ function App() {
     return m;
   }, [rows]);
   const q = query.trim().toLowerCase();
-  const visible = useMemo(() => rows.filter((r) => {
+  const visibleBase = useMemo(() => rows.filter((r) => {
     if (!activeProgs.includes(progOf(r.courseCode)) && r.courseCode) return false;
     if (r.status === "C" && !showCx) return false;
     if (sbMode === "hide" && r.status === "S") return false;
@@ -1291,7 +1402,10 @@ function App() {
     if (q && ![r.courseCode, r.section, r.room, r.name, r.combined].join(" ").toLowerCase().includes(q)) return false;
     return true;
   }), [rows, activeProgs.join(), showCx, q, sbMode]);
-  const standbyRows = useMemo(() => rows.filter((r) => r.status === "S" && (activeProgs.includes(progOf(r.courseCode)) || !r.courseCode) && (!q || [r.courseCode, r.section, r.room, r.name, r.release].join(" ").toLowerCase().includes(q))), [rows, activeProgs.join(), q]);
+  const visible = useMemo(() => applyFilter(visibleBase, filter, issues), [visibleBase, filter, issues]);
+  const activeRules = filter.rules.filter(ruleActive);
+  const standbyBase = useMemo(() => rows.filter((r) => r.status === "S" && (activeProgs.includes(progOf(r.courseCode)) || !r.courseCode) && (!q || [r.courseCode, r.section, r.room, r.name, r.release].join(" ").toLowerCase().includes(q))), [rows, activeProgs.join(), q]);
+  const standbyRows = useMemo(() => applyFilter(standbyBase, filter, issues), [standbyBase, filter, issues]);
   const releases = useMemo(() => [...new Set(rows.filter((r) => r.isNew && r.status === "S").map(releaseOf))].sort((a, b) => a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, void 0, { numeric: true })), [rows]);
   const nAdded = rows.filter((r) => r.isNew && r.status !== "C").length;
   const nChanged = rows.filter((r) => !r.isNew && isChanged(r)).length;
@@ -1393,6 +1507,7 @@ function App() {
       setOpenId(null);
       setDraft(null);
       setErr("");
+      setFilter({ mode: "and", rules: [] });
       say(`${p.rows.length} sections loaded from ${file.name}`);
       if (!settings.configured) setShowSettings(true);
     } catch (e) {
@@ -1461,7 +1576,10 @@ function App() {
   return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: ".xlsx,.csv", hidden: true, onChange: (e) => {
     pickFile(e.target.files[0]);
     e.target.value = "";
-  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
+  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
+    setFilterOpen((v) => !v);
+    if (!filter.rules.length) setFilter((f) => ({ ...f, rules: [newRule()] }));
+  } }, "\u26B2 Filter", activeRules.length ? /* @__PURE__ */ React.createElement("span", { className: "badge" }, activeRules.length) : null), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), filterOpen ? /* @__PURE__ */ React.createElement(FilterPanel, { filter, setFilter, attrOptions: attrList, onClose: () => setFilterOpen(false), matchCount: visible.length, total: visibleBase.length }) : null, !filterOpen && activeRules.length ? /* @__PURE__ */ React.createElement("div", { className: "fchips" }, activeRules.map((x) => /* @__PURE__ */ React.createElement("span", { key: x.id, className: "tag-chip" }, ruleText(x), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Remove filter", onClick: () => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) })) }, "\u2715"))), /* @__PURE__ */ React.createElement("span", { className: "muted" }, filter.mode === "or" ? "match any" : "match all", " \xB7 ", visible.length, " of ", visibleBase.length), /* @__PURE__ */ React.createElement("button", { className: "mini", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear")) : null, err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
     CalendarView,
     {
       rows: visible,

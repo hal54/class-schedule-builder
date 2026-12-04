@@ -28,11 +28,13 @@ function App() {
   const [store, setStore] = useState({ db: null, uid: null });
   const [err, setErr] = useState("");
   const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
-  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [] });
+  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [] });
   const [showSettings, setShowSettings] = useState(false);
   const [focusDay, setFocusDay] = useState(null);
   const [sbMode, setSbMode] = useState("show");
   const [addFilter, setAddFilter] = useState("all");
+  const [filter, setFilter] = useState({ mode: "and", rules: [] });
+  const [filterOpen, setFilterOpen] = useState(false);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -77,7 +79,8 @@ function App() {
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
         setSettings(saved.settings || { programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
-        if (saved.vocabExtra) setVocabExtra(saved.vocabExtra);
+        if (saved.vocabExtra) setVocabExtra({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [], ...saved.vocabExtra });
+        if (saved.filter && saved.filter.rules) setFilter(saved.filter);
       }
       setReady(true);
     })();
@@ -89,12 +92,12 @@ function App() {
     if (!ready) return;
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
-      const doc = { rows, proofB64: proofBuf ? b64(proofBuf) : "", proofName, term, dept, autoOn, settings, vocabExtra, savedAt: Date.now() };
+      const doc = { rows, proofB64: proofBuf ? b64(proofBuf) : "", proofName, term, dept, autoOn, settings, vocabExtra, filter, savedAt: Date.now() };
       try { localStorage.setItem(LS_KEY, JSON.stringify(doc)); } catch (e) {}
       try { if (store.db && store.uid) await store.db.collection("data/users/" + store.uid).doc(DOC).set(doc); } catch (e) {}
     }, 900);
     return () => clearTimeout(saveTimer.current);
-  }, [rows, proofBuf, proofName, term, dept, autoOn, settings, vocabExtra, ready, store]);
+  }, [rows, proofBuf, proofName, term, dept, autoOn, settings, vocabExtra, filter, ready, store]);
 
   /* ---- derived ---- */
   const allProgs = useMemo(() => { const m = {}; rows.forEach((r) => { const p = progOf(r.courseCode); if (p) m[p] = (m[p] || 0) + 1; }); return m; }, [rows]);
@@ -107,8 +110,9 @@ function App() {
       rooms: u("rooms", rows.map((r) => r.room)), instructors: u("instructors", rows.map((r) => r.name)),
       courses: u("courses", rows.map((r) => r.courseCode)), combined: u("combined", rows.map((r) => r.combined)),
       releases: u("releases", rows.map((r) => releaseOf(r))),
+      programs: u("programs", [...settings.programs, ...rows.map((r) => progOf(r.courseCode))]),
     };
-  }, [rows, vocabExtra]);
+  }, [rows, vocabExtra, settings.programs]);
   /* Remember every value ever entered, so lists survive deleted or replaced sections. */
   useEffect(() => {
     if (!ready) return;
@@ -122,7 +126,7 @@ function App() {
   const colors = useMemo(() => buildColors(rows, activeProgs), [rows, activeProgs.join()]);
   const memory = useMemo(() => { const m = {}; rows.forEach((r) => { if (r.isNew && String(r.cr).trim() && String(r.hr).trim()) m[r.courseCode] = { cr: r.cr, hr: r.hr }; }); return m; }, [rows]);
   const q = query.trim().toLowerCase();
-  const visible = useMemo(() => rows.filter((r) => {
+  const visibleBase = useMemo(() => rows.filter((r) => {
     if (!activeProgs.includes(progOf(r.courseCode)) && r.courseCode) return false;
     if (r.status === "C" && !showCx) return false;
     if (sbMode === "hide" && r.status === "S") return false;
@@ -130,7 +134,10 @@ function App() {
     if (q && ![r.courseCode, r.section, r.room, r.name, r.combined].join(" ").toLowerCase().includes(q)) return false;
     return true;
   }), [rows, activeProgs.join(), showCx, q, sbMode]);
-  const standbyRows = useMemo(() => rows.filter((r) => r.status === "S" && (activeProgs.includes(progOf(r.courseCode)) || !r.courseCode) && (!q || [r.courseCode, r.section, r.room, r.name, r.release].join(" ").toLowerCase().includes(q))), [rows, activeProgs.join(), q]);
+  const visible = useMemo(() => applyFilter(visibleBase, filter, issues), [visibleBase, filter, issues]);
+  const activeRules = filter.rules.filter(ruleActive);
+  const standbyBase = useMemo(() => rows.filter((r) => r.status === "S" && (activeProgs.includes(progOf(r.courseCode)) || !r.courseCode) && (!q || [r.courseCode, r.section, r.room, r.name, r.release].join(" ").toLowerCase().includes(q))), [rows, activeProgs.join(), q]);
+  const standbyRows = useMemo(() => applyFilter(standbyBase, filter, issues), [standbyBase, filter, issues]);
   const releases = useMemo(() => [...new Set(rows.filter((r) => r.isNew && r.status === "S").map(releaseOf))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { numeric: true }))), [rows]);
   const nAdded = rows.filter((r) => r.isNew && r.status !== "C").length;
   const nChanged = rows.filter((r) => !r.isNew && isChanged(r)).length;
@@ -191,7 +198,7 @@ function App() {
       const p = isCsv ? readCsv(await file.text()) : await readProof(buf);
       if (!p.rows.length) throw new Error("No sections found. Course cells should look like “ANI 301 - 0900”.");
       hist.reset({ rows: p.rows, proofBuf: buf, proofName: file.name });
-      setProgs(null); setOpenId(null); setDraft(null); setErr("");
+      setProgs(null); setOpenId(null); setDraft(null); setErr(""); setFilter({ mode: "and", rules: [] });
       say(`${p.rows.length} sections loaded from ${file.name}`);
       if (!settings.configured) setShowSettings(true);
     } catch (e) { setModal({ title: "Could not import", body: e.message || String(e), ok: "Close" }); }
@@ -294,12 +301,22 @@ function App() {
             <Chip key={p} on={activeProgs.includes(p)} onClick={() => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p])}>{p} <i>{allProgs[p] || 0}</i></Chip>
           ))}
         </div>
+        <button type="button" className={"btn small fbtn" + (activeRules.length ? " on" : "")} aria-expanded={filterOpen} onClick={() => { setFilterOpen((v) => !v); if (!filter.rules.length) setFilter((f) => ({ ...f, rules: [newRule()] })); }}>
+          ⚲ Filter{activeRules.length ? <span className="badge">{activeRules.length}</span> : null}
+        </button>
         <input className="cell search" type="search" placeholder="Search course, room, instructor" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="seg small" role="group" aria-label="Standby sections">
           {[["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => <button key={k} type="button" className={sbMode === k ? "on" : ""} aria-pressed={sbMode === k} onClick={() => setSbMode(k)}>{l}</button>)}
         </div>
         <label className="toggle"><input type="checkbox" checked={showCx} onChange={(e) => setShowCx(e.target.checked)} /> Show cancelled</label>
       </div>
+      {filterOpen ? <FilterPanel filter={filter} setFilter={setFilter} attrOptions={attrList} onClose={() => setFilterOpen(false)} matchCount={visible.length} total={visibleBase.length} /> : null}
+      {!filterOpen && activeRules.length ? (
+        <div className="fchips">
+          {activeRules.map((x) => <span key={x.id} className="tag-chip">{ruleText(x)}<button type="button" aria-label="Remove filter" onClick={() => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) }))}>✕</button></span>)}
+          <span className="muted">{filter.mode === "or" ? "match any" : "match all"} · {visible.length} of {visibleBase.length}</span>
+          <button className="mini" onClick={() => setFilter((f) => ({ ...f, rules: [] }))}>Clear</button>
+        </div>) : null}
       {err ? <div className="banner">{err}</div> : null}
 
       <main className={"main" + (drawerRow ? " withdrawer" : "")}>

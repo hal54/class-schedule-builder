@@ -329,3 +329,74 @@ function assignLanes(items) {
   }
   return placed;
 }
+
+/* =====================================================================
+   Advanced filters (Notion-style rules, matched all/any)
+===================================================================== */
+const OPS = {
+  text: [["is", "is"], ["isnot", "is not"], ["contains", "contains"], ["notcontains", "does not contain"], ["empty", "is empty"], ["notempty", "is not empty"]],
+  enum: [["is", "is"], ["isnot", "is not"]],
+  day: [["includes", "meets on"], ["excludes", "does not meet on"], ["empty", "has no days"]],
+  set: [["includes", "includes"], ["excludes", "does not include"], ["empty", "is empty"], ["notempty", "is not empty"]],
+  time: [["before", "is before"], ["after", "is after"], ["is", "is at"]],
+};
+const FILTER_FIELDS = [
+  { k: "room", label: "Room", type: "text", vocab: "rooms", get: (r) => r.room },
+  { k: "name", label: "Professor", type: "text", vocab: "instructors", get: (r) => r.name },
+  { k: "course", label: "Course", type: "text", vocab: "courses", get: (r) => r.courseCode },
+  { k: "program", label: "Program", type: "text", vocab: "programs", get: (r) => progOf(r.courseCode) },
+  { k: "section", label: "Section", type: "text", get: (r) => r.section },
+  { k: "days", label: "Day", type: "day", options: DAYS.slice(0, 6).map((d) => [d, DAY_NAME[d]]), get: (r) => splitDays(r.days) },
+  { k: "start", label: "Start time", type: "time", get: (r) => r.start },
+  { k: "end", label: "End time", type: "time", get: (r) => r.end },
+  { k: "status", label: "Status", type: "enum", options: [["A", "A · Active"], ["S", "S · Standby"], ["C", "C · Cancel"]], get: (r) => r.status },
+  { k: "mode", label: "Mode", type: "enum", options: [["P", "In person"], ["OS", "Online sync"], ["OA", "Online async"]], get: (r) => r.mode },
+  { k: "attr", label: "Attribute", type: "set", options: null, get: (r) => r.attr.split("/").filter(Boolean) },
+  { k: "combined", label: "Combined", type: "text", vocab: "combined", get: (r) => r.combined },
+  { k: "release", label: "Release", type: "text", vocab: "releases", get: (r) => r.release || "" },
+  { k: "state", label: "Change state", type: "enum", options: [["new", "New"], ["changed", "Changed"], ["same", "Unchanged"]], get: (r) => (r.isNew ? "new" : isChanged(r) ? "changed" : "same") },
+  { k: "issues", label: "Issues", type: "enum", options: [["err", "Errors"], ["warn", "Warnings only"], ["none", "None"]], get: null },
+];
+const fieldDef = (k) => FILTER_FIELDS.find((f) => f.k === k) || FILTER_FIELDS[0];
+const needsValue = (op) => op !== "empty" && op !== "notempty";
+const ruleActive = (rule) => !needsValue(rule.op) || String(rule.val ?? "") !== "";
+const newRule = (field = "room") => ({ id: uid(), field, op: OPS[fieldDef(field).type][0][0], val: "" });
+function matchRule(r, rule, issues) {
+  const f = fieldDef(rule.field);
+  const val = String(rule.val ?? "").trim().toLowerCase();
+  const eq = (a) => String(a ?? "").trim().toLowerCase() === val;
+  if (f.k === "issues") {
+    const l = issues.get(r.id), w = !l ? "none" : l.some((m) => m.level === "err") ? "err" : "warn";
+    return rule.op === "is" ? w === rule.val : w !== rule.val;
+  }
+  const v = f.get(r);
+  switch (rule.op) {
+    case "is": return f.type === "time" ? v != null && v === +rule.val : eq(v);
+    case "isnot": return !eq(v);
+    case "contains": return String(v ?? "").toLowerCase().includes(val);
+    case "notcontains": return !String(v ?? "").toLowerCase().includes(val);
+    case "empty": return Array.isArray(v) ? !v.length : v == null || String(v).trim() === "";
+    case "notempty": return Array.isArray(v) ? v.length > 0 : v != null && String(v).trim() !== "";
+    case "includes": return v.some((x) => String(x).toLowerCase() === val);
+    case "excludes": return !v.some((x) => String(x).toLowerCase() === val);
+    case "before": return v != null && v < +rule.val;
+    case "after": return v != null && v > +rule.val;
+    default: return true;
+  }
+}
+function applyFilter(rows, filter, issues) {
+  const rules = (filter.rules || []).filter(ruleActive);
+  if (!rules.length) return rows;
+  return rows.filter((r) => (filter.mode === "or" ? rules.some((x) => matchRule(r, x, issues)) : rules.every((x) => matchRule(r, x, issues))));
+}
+function ruleText(rule) {
+  const f = fieldDef(rule.field);
+  const op = (OPS[f.type].find((o) => o[0] === rule.op) || [, rule.op])[1];
+  let v = "";
+  if (needsValue(rule.op)) {
+    if (f.type === "time") v = fmt12(+rule.val);
+    else if (f.options) v = (f.options.find((o) => o[0] === rule.val) || [, rule.val])[1];
+    else v = rule.val;
+  }
+  return `${f.label} ${op}${v ? " " + v : ""}`;
+}
