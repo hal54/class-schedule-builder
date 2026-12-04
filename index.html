@@ -160,6 +160,15 @@ textarea.cell{width:100%;resize:vertical}
 .sg tr.flash td{animation:flash 2.4s ease-out}@keyframes flash{from{background:var(--accent-soft)}to{background:transparent}}
 .exp{font-size:12px;color:var(--muted);padding:2px 0}.exp b{color:var(--fg);margin-right:6px}
 @media (prefers-reduced-motion:reduce){.sg tr.flash td{animation:none}}
+.undo{display:inline-flex;gap:8px}
+.tour{position:fixed;inset:0;z-index:100}.tour-click{position:absolute;inset:0}
+.tour-dim{position:absolute;inset:0;background:rgba(10,14,22,.55)}
+.tour-spot{position:fixed;border-radius:12px;box-shadow:0 0 0 9999px rgba(10,14,22,.55);outline:2px solid var(--accent);pointer-events:none}
+.tour-pop{position:fixed;background:var(--surface);color:var(--fg);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:16px 18px;z-index:101}
+.tour-pop h3{margin:2px 0 6px;font-size:16px}.tour-pop p{margin:0 0 12px;color:var(--muted);font-size:13.5px;line-height:1.5}
+.tour-count{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:700}
+.tour-dots{display:flex;gap:4px;margin-bottom:12px}.tour-dots span{width:6px;height:6px;border-radius:50%;background:var(--line)}.tour-dots span.on{background:var(--accent)}
+.tour-actions{display:flex;gap:6px;align-items:center}
 
 </style>
 <div id="root"></div>
@@ -1112,7 +1121,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
     const rect = el.getBoundingClientRect();
     return CAL_START + (e.clientY - rect.top) / HOUR_H * 60 - off;
   };
-  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "viewbar", role: "group", "aria-label": "Calendar view" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: !focusDay ? "on" : "", "aria-pressed": !focusDay, onClick: () => setFocusDay(null) }, "Week"), CAL_DAYS.map((d) => /* @__PURE__ */ React.createElement("button", { key: d, type: "button", className: focusDay === d ? "on" : "", "aria-pressed": focusDay === d, onClick: () => setFocusDay(focusDay === d ? null : d) }, DAY_NAME[d])), focusDay ? /* @__PURE__ */ React.createElement("span", { className: "muted vb-note" }, DAY_NAME[focusDay], " at full width \xB7 ", dayItems[focusDay].length, " meeting", dayItems[focusDay].length === 1 ? "" : "s") : null), /* @__PURE__ */ React.createElement("div", { className: "cal", role: "grid", "aria-label": "Weekly schedule" }, /* @__PURE__ */ React.createElement("div", { className: "cal-head", style: gridStyle }, /* @__PURE__ */ React.createElement("div", { className: "gutter" }), days.map((d) => /* @__PURE__ */ React.createElement("button", { type: "button", key: d, className: "dayhead" + (CAL_DAYS.indexOf(d) % 2 ? " odd" : ""), title: focusDay ? "Back to the week" : "Show only " + DAY_NAME[d] + " at full width", onClick: () => setFocusDay(focusDay ? null : d) }, DAY_NAME[d], focusDay ? " \xB7 back to week" : ""))), /* @__PURE__ */ React.createElement("div", { className: "cal-body", style: { height, ...gridStyle } }, /* @__PURE__ */ React.createElement("div", { className: "gutter" }, hours.map((m) => /* @__PURE__ */ React.createElement("div", { key: m, className: "hlabel", style: { top: (m - CAL_START) / 60 * HOUR_H } }, fmt12(m).replace(":00", "")))), days.map((d) => {
+  return /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "viewbar", "data-tour": "viewbar", role: "group", "aria-label": "Calendar view" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: !focusDay ? "on" : "", "aria-pressed": !focusDay, onClick: () => setFocusDay(null) }, "Week"), CAL_DAYS.map((d) => /* @__PURE__ */ React.createElement("button", { key: d, type: "button", className: focusDay === d ? "on" : "", "aria-pressed": focusDay === d, onClick: () => setFocusDay(focusDay === d ? null : d) }, DAY_NAME[d])), focusDay ? /* @__PURE__ */ React.createElement("span", { className: "muted vb-note" }, DAY_NAME[focusDay], " at full width \xB7 ", dayItems[focusDay].length, " meeting", dayItems[focusDay].length === 1 ? "" : "s") : null), /* @__PURE__ */ React.createElement("div", { className: "cal", role: "grid", "aria-label": "Weekly schedule" }, /* @__PURE__ */ React.createElement("div", { className: "cal-head", style: gridStyle }, /* @__PURE__ */ React.createElement("div", { className: "gutter" }), days.map((d) => /* @__PURE__ */ React.createElement("button", { type: "button", key: d, className: "dayhead" + (CAL_DAYS.indexOf(d) % 2 ? " odd" : ""), title: focusDay ? "Back to the week" : "Show only " + DAY_NAME[d] + " at full width", onClick: () => setFocusDay(focusDay ? null : d) }, DAY_NAME[d], focusDay ? " \xB7 back to week" : ""))), /* @__PURE__ */ React.createElement("div", { className: "cal-body", style: { height, ...gridStyle } }, /* @__PURE__ */ React.createElement("div", { className: "gutter" }, hours.map((m) => /* @__PURE__ */ React.createElement("div", { key: m, className: "hlabel", style: { top: (m - CAL_START) / 60 * HOUR_H } }, fmt12(m).replace(":00", "")))), days.map((d) => {
     const items = dayItems[d];
     const i = CAL_DAYS.indexOf(d);
     return /* @__PURE__ */ React.createElement(
@@ -1238,7 +1247,7 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
   const added = addedRows.filter((r) => r.status !== "C");
   const changed = rows.filter((r) => !r.isNew && isChanged(r));
   const bad = [...issues.entries()].filter(([id, l]) => l.some((m) => m.level === "err") && rows.find((r) => r.id === id && (r.isNew || isChanged(r)))).length;
-  return /* @__PURE__ */ React.createElement("div", { className: "changes" }, /* @__PURE__ */ React.createElement("div", { className: "cardstack" }, /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("h3", null, "Additions proof"), /* @__PURE__ */ React.createElement("span", { className: "count" }, added.length)), /* @__PURE__ */ React.createElement("p", { className: "sub" }, "New sections on the Registrar\u2019s \u201CAdd Only\u201D worksheet \xB7 ", term || "no term", " \xB7 ", dept || "no department"), addedAll.some((r) => r.status === "S") ? /* @__PURE__ */ React.createElement("label", { className: "field inlinefield" }, /* @__PURE__ */ React.createElement("span", { className: "flabel" }, "Include in this worksheet"), /* @__PURE__ */ React.createElement("select", { className: "cell", value: addFilter, onChange: (e) => setAddFilter(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "all" }, "Everything (", addedAll.length, ")"), /* @__PURE__ */ React.createElement("option", { value: "live" }, "Live sections only (", addedAll.filter((r) => r.status !== "S").length, ")"), /* @__PURE__ */ React.createElement("option", { value: "standby" }, "All standby (", addedAll.filter((r) => r.status === "S").length, ")"), releases.map((l) => /* @__PURE__ */ React.createElement("option", { key: l, value: "rel:" + l }, "Standby: ", l || "not assigned", " (", addedAll.filter((r) => r.status === "S" && releaseOf(r) === l).length, ")")))) : null, /* @__PURE__ */ React.createElement(
+  return /* @__PURE__ */ React.createElement("div", { className: "changes" }, /* @__PURE__ */ React.createElement("div", { className: "cardstack", "data-tour": "changes" }, /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("h3", null, "Additions proof"), /* @__PURE__ */ React.createElement("span", { className: "count" }, added.length)), /* @__PURE__ */ React.createElement("p", { className: "sub" }, "New sections on the Registrar\u2019s \u201CAdd Only\u201D worksheet \xB7 ", term || "no term", " \xB7 ", dept || "no department"), addedAll.some((r) => r.status === "S") ? /* @__PURE__ */ React.createElement("label", { className: "field inlinefield" }, /* @__PURE__ */ React.createElement("span", { className: "flabel" }, "Include in this worksheet"), /* @__PURE__ */ React.createElement("select", { className: "cell", value: addFilter, onChange: (e) => setAddFilter(e.target.value) }, /* @__PURE__ */ React.createElement("option", { value: "all" }, "Everything (", addedAll.length, ")"), /* @__PURE__ */ React.createElement("option", { value: "live" }, "Live sections only (", addedAll.filter((r) => r.status !== "S").length, ")"), /* @__PURE__ */ React.createElement("option", { value: "standby" }, "All standby (", addedAll.filter((r) => r.status === "S").length, ")"), releases.map((l) => /* @__PURE__ */ React.createElement("option", { key: l, value: "rel:" + l }, "Standby: ", l || "not assigned", " (", addedAll.filter((r) => r.status === "S" && releaseOf(r) === l).length, ")")))) : null, /* @__PURE__ */ React.createElement(
     GridView,
     {
       rows: addedRows,
@@ -1269,6 +1278,76 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
     }
   ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !canSave, onClick: onExportProof }, "Export annotated proof (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !changed.length, onClick: onClearChanges }, "Clear all")))), bad ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, bad, " changed or added section", bad > 1 ? "s have" : " has", " errors. They still export, but review the Issues list first.") : null, /* @__PURE__ */ React.createElement("p", { className: "hint" }, "The annotated proof keeps the Registrar\u2019s formatting and adds a \u201CChange Log\u201D sheet that lists every change and addition."));
 }
+const TOUR_KEY = "sched-tour-seen-v1";
+const TOUR_STEPS = [
+  { title: "Welcome to Schedule Builder", body: "Plan a department\u2019s class schedule on a drag-and-drop calendar, then export what the Registrar needs. This tour takes about a minute. Your files never leave your browser.", tab: "calendar" },
+  { sel: '[data-tour="import"]', title: "1 \xB7 Import the proof", body: "Start with the Registrar\u2019s pre-printed proof (.xlsx, or a CSV with the same headers). The original file is kept so the annotated export can reuse its formatting." },
+  { sel: '[data-tour="settings"]', title: "2 \xB7 Set up your department", body: "Enter your department name and term, your program acronyms (for example ABC, XYZ) and your course attributes. Your programs are shown by default; other programs in the proof stay available as filters." },
+  { sel: '[data-tour="tabs"]', title: "Four ways to work", body: "Calendar for drag and drop, Sections for a spreadsheet-style grid, Standby for sections held back, and Changes to review and export. The numbers show how many sections each one holds.", tab: "calendar" },
+  { sel: '[data-tour="viewbar"]', fallback: '[data-tour="tabs"]', title: "Calendar", body: "Drag a block to move it, click it to edit it, or click an empty slot to add a section. Choose a day above the calendar to give it the full width when several programs overlap.", tab: "calendar" },
+  { sel: '[data-tour="filters"]', title: "Filter what you see", body: "Switch programs on and off, search, show Live or Standby sections, or open Filter to build rules like in Notion: by room, professor, day, time and more. Rules apply to the calendar, the grid and the Standby tab.", tab: "calendar" },
+  { sel: '[data-tour="tab-sections"]', title: "Sections grid", body: "Edit any value in place. Press + on a row to add a copy below it. Press \u2715 to remove a new section, or to cancel one from the proof (Status C). Problems such as room or instructor conflicts are flagged as you type.", tab: "sections" },
+  { sel: '[data-tour="tab-standby"]', title: "Standby sections", body: "Set a section to S to hold its room and time without going live. Group sections into release waves, then press Go live when a wave is ready. \u201CCopy note for Registrar\u201D lists what to activate.", tab: "standby" },
+  { sel: '[data-tour="changes"]', fallback: '[data-tour="tab-changes"]', title: "Review and export", body: "Added sections go on the Additions worksheet, and changes to the proof go in an annotated copy of the Registrar\u2019s workbook with highlighted cells and comments. Edit either table here, or Clear all to start over.", tab: "changes" },
+  { sel: '[data-tour="undo"]', title: "Undo anything", body: "Every edit can be undone, and redone, with these buttons or Ctrl+Z and Ctrl+Y. Your work saves automatically in this browser.", tab: "calendar" },
+  { title: "You\u2019re set", body: "Open this tour again any time with How to use. Start with Import proof, or try the sample to look around first." }
+];
+function Tour({ onClose, setTab, hasRows, onSample }) {
+  const [i, setI] = useState(0);
+  const [rect, setRect] = useState(null);
+  const step = TOUR_STEPS[i];
+  const last = i === TOUR_STEPS.length - 1;
+  const popRef = useRef(null);
+  useEffect(() => {
+    if (step.tab) setTab(step.tab);
+  }, [i]);
+  useEffect(() => {
+    let raf, t;
+    const find = () => step.sel && document.querySelector(step.sel) || step.fallback && document.querySelector(step.fallback) || null;
+    const measure = () => {
+      const el = find();
+      if (!el) return setRect(null);
+      const r = el.getBoundingClientRect();
+      setRect({ top: r.top, left: r.left, width: r.width, height: r.height });
+    };
+    t = setTimeout(() => {
+      const el = find();
+      if (el) el.scrollIntoView({ block: "center", behavior: "auto" });
+      raf = requestAnimationFrame(measure);
+    }, 80);
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, true);
+    return () => {
+      clearTimeout(t);
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", measure);
+      window.removeEventListener("scroll", measure, true);
+    };
+  }, [i]);
+  useEffect(() => {
+    const k = (e) => {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") setI((x) => Math.min(TOUR_STEPS.length - 1, x + 1));
+      else if (e.key === "ArrowLeft") setI((x) => Math.max(0, x - 1));
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  useEffect(() => {
+    popRef.current && popRef.current.querySelector(".btn.primary").focus({ preventScroll: true });
+  }, [i]);
+  const W = Math.min(360, window.innerWidth - 24);
+  let style;
+  if (rect) {
+    const below = rect.top + rect.height + 12 + 190 < window.innerHeight;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - W - 12));
+    style = { width: W, left, ...below ? { top: rect.top + rect.height + 12 } : { bottom: Math.max(12, window.innerHeight - rect.top + 12) } };
+  } else style = { width: W, left: "50%", top: "50%", transform: "translate(-50%,-50%)" };
+  return /* @__PURE__ */ React.createElement("div", { className: "tour", role: "dialog", "aria-modal": "true", "aria-label": "How to use Schedule Builder" }, /* @__PURE__ */ React.createElement("div", { className: "tour-click", onClick: onClose }), rect ? /* @__PURE__ */ React.createElement("div", { className: "tour-spot", style: { top: rect.top - 6, left: rect.left - 6, width: rect.width + 12, height: rect.height + 12 } }) : /* @__PURE__ */ React.createElement("div", { className: "tour-dim" }), /* @__PURE__ */ React.createElement("div", { className: "tour-pop", ref: popRef, style }, /* @__PURE__ */ React.createElement("div", { className: "tour-count" }, "Step ", i + 1, " of ", TOUR_STEPS.length), /* @__PURE__ */ React.createElement("h3", null, step.title), /* @__PURE__ */ React.createElement("p", null, step.body), /* @__PURE__ */ React.createElement("div", { className: "tour-dots", "aria-hidden": true }, TOUR_STEPS.map((_, k) => /* @__PURE__ */ React.createElement("span", { key: k, className: k === i ? "on" : "" }))), /* @__PURE__ */ React.createElement("div", { className: "tour-actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: onClose }, last ? "Close" : "Skip"), /* @__PURE__ */ React.createElement("span", { className: "spacer" }), last && !hasRows ? /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => {
+    onSample();
+    onClose();
+  } }, "Try the sample") : null, i > 0 ? /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => setI(i - 1) }, "Back") : null, /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => last ? onClose() : setI(i + 1) }, last ? "Start" : i === 0 ? "Show me" : "Next"))));
+}
 const LS_KEY = "ani-sched-v2";
 const DOC = "ani-schedule";
 const b64 = (buf) => {
@@ -1289,8 +1368,8 @@ function App() {
   const { rows, proofBuf, proofName } = hist.state;
   const [ready, setReady] = useState(false);
   const [tpl, setTpl] = useState(null);
-  const [term, setTerm] = useState("Fall 2027");
-  const [dept, setDept] = useState("Media Arts & Technology");
+  const [term, setTerm] = useState("");
+  const [dept, setDept] = useState("");
   const [autoOn, setAutoOn] = useState(true);
   const [tab, setTab] = useState("calendar");
   const [progs, setProgs] = useState(null);
@@ -1313,6 +1392,7 @@ function App() {
   const [filter, setFilter] = useState({ mode: "and", rules: [] });
   const [filterOpen, setFilterOpen] = useState(false);
   const [flash, setFlash] = useState(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -1370,6 +1450,10 @@ function App() {
         if (saved.filter && saved.filter.rules) setFilter(saved.filter);
       }
       setReady(true);
+      try {
+        if (!localStorage.getItem(TOUR_KEY)) setTourOpen(true);
+      } catch (e) {
+      }
     })();
     return () => {
       dead = true;
@@ -1605,6 +1689,7 @@ function App() {
     hist.reset({ rows: p.rows, proofBuf: buf, proofName: "Sample_Fall_2027_Media_Arts_Tech_Proof.xlsx" });
     setSettings({ programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
     setDept("Media Arts & Technology");
+    setTerm("Fall 2027");
     setProgs(null);
   };
   const save = async (name, data) => {
@@ -1651,12 +1736,19 @@ function App() {
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, []);
+  const closeTour = () => {
+    setTourOpen(false);
+    try {
+      localStorage.setItem(TOUR_KEY, "1");
+    } catch (e) {
+    }
+  };
   const drawerRow = draft || rows.find((r) => r.id === openId);
   const canSave = !!dl;
-  return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: ".xlsx,.csv", hidden: true, onChange: (e) => {
+  return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("span", { className: "undo", "data-tour": "undo" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo")), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setTourOpen(true) }, "How to use"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "settings", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "import", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: ".xlsx,.csv", hidden: true, onChange: (e) => {
     pickFile(e.target.files[0]);
     e.target.value = "";
-  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
+  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist", "data-tour": "tabs" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "data-tour": "tab-" + k, "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters", "data-tour": "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
     setFilterOpen((v) => !v);
     if (!filter.rules.length) setFilter((f) => ({ ...f, rules: [newRule()] }));
   } }, "\u26B2 Filter", activeRules.length ? /* @__PURE__ */ React.createElement("span", { className: "badge" }, activeRules.length) : null), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), filterOpen ? /* @__PURE__ */ React.createElement(FilterPanel, { filter, setFilter, attrOptions: attrList, onClose: () => setFilterOpen(false), matchCount: visible.length, total: visibleBase.length }) : null, !filterOpen && activeRules.length ? /* @__PURE__ */ React.createElement("div", { className: "fchips" }, activeRules.map((x) => /* @__PURE__ */ React.createElement("span", { key: x.id, className: "tag-chip" }, ruleText(x), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Remove filter", onClick: () => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) })) }, "\u2715"))), /* @__PURE__ */ React.createElement("span", { className: "muted" }, filter.mode === "or" ? "match any" : "match all", " \xB7 ", visible.length, " of ", visibleBase.length), /* @__PURE__ */ React.createElement("button", { className: "mini", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear")) : null, err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
@@ -1716,7 +1808,7 @@ function App() {
   ) : null), toast ? /* @__PURE__ */ React.createElement("div", { className: "toast", role: "status" }, /* @__PURE__ */ React.createElement("span", null, toast.msg), toast.undo ? /* @__PURE__ */ React.createElement("button", { onClick: () => {
     hist.undo();
     setToast(null);
-  } }, "Undo") : null) : null, showSettings ? /* @__PURE__ */ React.createElement(
+  } }, "Undo") : null) : null, tourOpen ? /* @__PURE__ */ React.createElement(Tour, { onClose: closeTour, setTab, hasRows: rows.length > 0, onSample: loadSample }) : null, showSettings ? /* @__PURE__ */ React.createElement(
     Modal,
     {
       title: "Department settings",

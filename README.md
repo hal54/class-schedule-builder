@@ -2,6 +2,10 @@
 
 Plan a department's class schedule on a drag-and-drop weekly calendar, then export what the Registrar needs: the **Additions worksheet** and an **annotated copy of the pre-printed proof**.
 
+**Open the builder:** https://hal54.github.io/class-schedule-builder/ (once GitHub Pages is enabled for this repository)
+
+New here? A short guided tour opens the first time you visit. Click **How to use** at the top to see it again.
+
 Made for the Media Arts and Technology Department at BMCC (CUNY) and shared for any department to use. Version 0.1.0-beta.
 
 ## How it works

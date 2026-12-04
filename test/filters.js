@@ -12,7 +12,7 @@ await page.route("**/*",route=>{const u=route.request().url();
  if(u.endsWith("/index.html")||u.endsWith("test.local/"))return route.fulfill({body:R("index.html"),contentType:"text/html"});
  if(u.includes("/seed/"))return route.fulfill({body:R("sample/"+u.split("/seed/")[1]),contentType:"application/octet-stream"});
  route.abort();});
-await page.addInitScript(()=>{window.__saved=[];window.claude={use:async n=>n==="downloads"?{save:async r=>{window.__saved.push({f:r.filename,d:Array.from(new Uint8Array(r.data))});return{status:"saved"}}}:null};});
+await page.addInitScript(()=>{try{localStorage.setItem("sched-tour-seen-v1","1")}catch(e){}window.__saved=[];window.claude={use:async n=>n==="downloads"?{save:async r=>{window.__saved.push({f:r.filename,d:Array.from(new Uint8Array(r.data))});return{status:"saved"}}}:null};});
 fs.mkdirSync(path.join(__dirname,"out"),{recursive:true});await page.goto("https://test.local/index.html");
 await page.waitForSelector(".welcome");await page.click("text=Try the sample");await page.waitForSelector(".blk");
 

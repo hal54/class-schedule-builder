@@ -27,7 +27,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
   };
   return (
     <div>
-      <div className="viewbar" role="group" aria-label="Calendar view">
+      <div className="viewbar" data-tour="viewbar" role="group" aria-label="Calendar view">
         <button type="button" className={!focusDay ? "on" : ""} aria-pressed={!focusDay} onClick={() => setFocusDay(null)}>Week</button>
         {CAL_DAYS.map((d) => <button key={d} type="button" className={focusDay === d ? "on" : ""} aria-pressed={focusDay === d} onClick={() => setFocusDay(focusDay === d ? null : d)}>{DAY_NAME[d]}</button>)}
         {focusDay ? <span className="muted vb-note">{DAY_NAME[focusDay]} at full width · {dayItems[focusDay].length} meeting{dayItems[focusDay].length === 1 ? "" : "s"}</span> : null}
@@ -274,7 +274,7 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
   const bad = [...issues.entries()].filter(([id, l]) => l.some((m) => m.level === "err") && rows.find((r) => r.id === id && (r.isNew || isChanged(r)))).length;
   return (
     <div className="changes">
-      <div className="cardstack">
+      <div className="cardstack" data-tour="changes">
         <section className="card">
           <header><h3>Additions proof</h3><span className="count">{added.length}</span></header>
           <p className="sub">New sections on the Registrar’s “Add Only” worksheet · {term || "no term"} · {dept || "no department"}</p>

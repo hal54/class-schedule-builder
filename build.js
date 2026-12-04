@@ -1,5 +1,5 @@
 const fs=require("fs"),esbuild=require("esbuild");
-const src=["00-core.js","10-io.js","20-ui-a.jsx","30-ui-b.jsx","40-app.jsx"].map(f=>fs.readFileSync("src/"+f,"utf8")).join("\n");
+const src=["00-core.js","10-io.js","20-ui-a.jsx","30-ui-b.jsx","35-tour.jsx","40-app.jsx"].map(f=>fs.readFileSync("src/"+f,"utf8")).join("\n");
 const out=esbuild.transformSync(src,{loader:"jsx",jsxFactory:"React.createElement",jsxFragment:"React.Fragment",target:"es2019",minify:false});
 const seeds=`const SEED_PROOF="${fs.readFileSync("sample/sample-proof.xlsx").toString("base64")}";\nconst SEED_TPL="${fs.readFileSync("sample/additions-template.xlsx").toString("base64")}";\n`;
 const css=fs.readFileSync("src/style.css","utf8");

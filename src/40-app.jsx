@@ -12,8 +12,8 @@ function App() {
   const { rows, proofBuf, proofName } = hist.state;
   const [ready, setReady] = useState(false);
   const [tpl, setTpl] = useState(null);
-  const [term, setTerm] = useState("Fall 2027");
-  const [dept, setDept] = useState("Media Arts & Technology");
+  const [term, setTerm] = useState("");
+  const [dept, setDept] = useState("");
   const [autoOn, setAutoOn] = useState(true);
   const [tab, setTab] = useState("calendar");
   const [progs, setProgs] = useState(null);
@@ -36,6 +36,7 @@ function App() {
   const [filter, setFilter] = useState({ mode: "and", rules: [] });
   const [filterOpen, setFilterOpen] = useState(false);
   const [flash, setFlash] = useState(null);
+  const [tourOpen, setTourOpen] = useState(false);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -84,6 +85,7 @@ function App() {
         if (saved.filter && saved.filter.rules) setFilter(saved.filter);
       }
       setReady(true);
+      try { if (!localStorage.getItem(TOUR_KEY)) setTourOpen(true); } catch (e) {}
     })();
     return () => { dead = true; };
   }, []);
@@ -232,7 +234,7 @@ function App() {
     const p = await readProof(buf);
     hist.reset({ rows: p.rows, proofBuf: buf, proofName: "Sample_Fall_2027_Media_Arts_Tech_Proof.xlsx" });
     setSettings({ programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
-    setDept("Media Arts & Technology"); setProgs(null);
+    setDept("Media Arts & Technology"); setTerm("Fall 2027"); setProgs(null);
   };
 
   /* ---- export ---- */
@@ -270,6 +272,7 @@ function App() {
     return () => window.removeEventListener("keydown", k);
   }, []);
 
+  const closeTour = () => { setTourOpen(false); try { localStorage.setItem(TOUR_KEY, "1"); } catch (e) {} };
   const drawerRow = draft || rows.find((r) => r.id === openId);
   const canSave = !!dl;
 
@@ -287,10 +290,11 @@ function App() {
             <label>Department<input className="cell" value={dept} onChange={(e) => setDept(e.target.value)} /></label>
           </div>
           <div className="actions">
-            <button className="btn" disabled={!hist.canUndo} onClick={hist.undo} title="Undo (Ctrl+Z)">↶ Undo</button>
-            <button className="btn" disabled={!hist.canRedo} onClick={hist.redo} title="Redo (Ctrl+Y)">↷ Redo</button>
-            <button className="btn" onClick={() => setShowSettings(true)}>Settings</button>
-            <button className="btn" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
+            <span className="undo" data-tour="undo"><button className="btn" disabled={!hist.canUndo} onClick={hist.undo} title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button className="btn" disabled={!hist.canRedo} onClick={hist.redo} title="Redo (Ctrl+Y)">↷ Redo</button></span>
+            <button className="btn" onClick={() => setTourOpen(true)}>How to use</button>
+            <button className="btn" data-tour="settings" onClick={() => setShowSettings(true)}>Settings</button>
+            <button className="btn" data-tour="import" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
             <button className="btn primary" onClick={() => newDraft({ days: "", mode: "P" })}>+ Add section</button>
             <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} />
           </div>
@@ -307,13 +311,13 @@ function App() {
           </div>) : null}
       </header>
 
-      <nav className="tabs" role="tablist">
+      <nav className="tabs" role="tablist" data-tour="tabs">
         {[["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => (
-          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<span className="badge">{n}</span></button>
+          <button key={k} role="tab" data-tour={"tab-" + k} aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<span className="badge">{n}</span></button>
         ))}
       </nav>
 
-      <div className="filters">
+      <div className="filters" data-tour="filters">
         <div className="chips">
           {chipProgs.map((p) => (
             <Chip key={p} on={activeProgs.includes(p)} onClick={() => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p])}>{p} <i>{allProgs[p] || 0}</i></Chip>
@@ -378,6 +382,7 @@ function App() {
           <span>{toast.msg}</span>
           {toast.undo ? <button onClick={() => { hist.undo(); setToast(null); }}>Undo</button> : null}
         </div>) : null}
+      {tourOpen ? <Tour onClose={closeTour} setTab={setTab} hasRows={rows.length > 0} onSample={loadSample} /> : null}
       {showSettings ? (
         <Modal title="Department settings" onClose={() => { setSettings((s) => ({ ...s, configured: true })); setShowSettings(false); }}
           actions={<button className="btn primary" onClick={() => { setSettings((s) => ({ ...s, configured: true })); setProgs(null); setShowSettings(false); }}>Done</button>}>
