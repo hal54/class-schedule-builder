@@ -1,0 +1,42 @@
+# Class Schedule Builder (beta)
+
+Plan a department's class schedule on a drag-and-drop weekly calendar, then export what the Registrar needs: the **Additions worksheet** and an **annotated copy of the pre-printed proof**.
+
+Made for the Media Arts and Technology Department at BMCC (CUNY) and shared for any department to use. Version 0.1.0-beta.
+
+## How it works
+
+1. **Import the proof.** Open the Registrar's pre-printed proof (.xlsx, or a CSV with the same headers: Status, Combined, Course, Room, Mtg Start, Mtg End, Days, Mode, Crse Attr, Name, Comments). Or try the built-in sample.
+2. **Choose your programs.** In **Settings**, set your department name, term, program acronyms (for example ANI, MES) and course attributes (OERS, WRIC, HON, WI, ZTC, or your own).
+3. **Plan.**
+   - **Calendar:** drag a block to move it, click it to edit, click an empty slot to add a section.
+   - **Sections:** an inline editable grid with live checks.
+   - **Add section** suggests a section number from the start time (05xx for online asynchronous), duration presets, free rooms for the chosen time, and CR/HR remembered per course. Room, instructor, course and combined-tag fields offer everything entered before.
+   - Room conflicts, instructor double-booking and duplicate sections are flagged as you type. Combined sections move together.
+4. **Export** from the **Changes** tab:
+   - **Additions worksheet:** new sections on the Registrar's "Add Only" template, with Term and Department filled in.
+   - **Annotated proof:** your original workbook with its formatting intact, changed cells highlighted, an automatic change note plus your own note in Comments, cancelled sections marked Status C, and a **Change Log** sheet listing every change and addition.
+
+Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit.
+
+## Privacy
+
+Everything runs in your browser. Files are never uploaded, and your work is saved only in your own browser's storage.
+
+## Build and test
+
+The app is a single `index.html` (React and ExcelJS load from cdnjs). The sample proof and the Additions template are embedded at build time from `sample/`.
+
+```
+npm install
+npm run build      # writes index.html from src/
+npm test           # build, then drive the app in headless Chromium (needs Playwright's browser)
+```
+
+Source is in `src/`: `00-core.js` (data model and validation), `10-io.js` (reading and writing Excel), `20-ui-a.jsx` and `30-ui-b.jsx` (components), `40-app.jsx` (app and settings), `style.css`.
+
+## Known limits (beta)
+
+- Dragging needs a mouse or trackpad. On touch screens, edit through the side panel.
+- The Additions worksheet writes days and times as text, such as `TuTh 10:00 AM - 11:15 AM`. Check this against what your Registrar expects.
+- Built for the proof layout used by BMCC. Other colleges' layouts may need header names adjusted in `src/10-io.js`.

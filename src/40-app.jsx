@@ -1,0 +1,347 @@
+/* =====================================================================
+   App
+===================================================================== */
+const LS_KEY = "ani-sched-v2";
+const DOC = "ani-schedule";
+const b64 = (buf) => { const u = new Uint8Array(buf); let s = ""; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const unb64 = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+const fileSafe = (s) => String(s || "").replace(/[^A-Za-z0-9]+/g, "_").replace(/^_|_$/g, "");
+
+function App() {
+  const hist = useUndoable({ rows: [], proofBuf: null, proofName: "" });
+  const { rows, proofBuf, proofName } = hist.state;
+  const [ready, setReady] = useState(false);
+  const [tpl, setTpl] = useState(null);
+  const [term, setTerm] = useState("Fall 2027");
+  const [dept, setDept] = useState("Media Arts & Technology");
+  const [autoOn, setAutoOn] = useState(true);
+  const [tab, setTab] = useState("calendar");
+  const [progs, setProgs] = useState(null);
+  const [query, setQuery] = useState("");
+  const [showCx, setShowCx] = useState(false);
+  const [openId, setOpenId] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [toast, setToast] = useState(null);
+  const [modal, setModal] = useState(null);
+  const [issuesOpen, setIssuesOpen] = useState(false);
+  const [dl, setDl] = useState(undefined);
+  const [store, setStore] = useState({ db: null, uid: null });
+  const [err, setErr] = useState("");
+  const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
+  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [] });
+  const [showSettings, setShowSettings] = useState(false);
+  const fileRef = useRef(null);
+  const toastTimer = useRef(null);
+  const saveTimer = useRef(null);
+
+  const say = useCallback((msg, undo) => {
+    clearTimeout(toastTimer.current);
+    setToast({ msg, undo });
+    toastTimer.current = setTimeout(() => setToast(null), 6000);
+  }, []);
+
+  /* ---- startup: capabilities, saved state, seed files ---- */
+  useEffect(() => {
+    let dead = false;
+    (async () => {
+      let db = null, uid = null, dlApi = null;
+      try {
+        if (window.claude && window.claude.use) {
+          dlApi = await window.claude.use("downloads");
+          const user = await window.claude.use("user");
+          db = await window.claude.use("db");
+          if (user && db) uid = await user.id();
+        }
+      } catch (e) {}
+      if (dead) return;
+      setDl(dlApi || null);
+      setStore({ db, uid });
+      let saved = null;
+      try { const t = localStorage.getItem(LS_KEY); if (t) saved = JSON.parse(t); } catch (e) {}
+      try {
+        if (db && uid) {
+          const snap = await db.collection("data/users/" + uid).doc(DOC).get();
+          if (snap.exists) { const s = snap.data(); if (!saved || (s.savedAt || 0) > (saved.savedAt || 0)) saved = s; }
+        }
+      } catch (e) {}
+      let tplBuf = null;
+      try { tplBuf = unb64(SEED_TPL); } catch (e) {}
+      if (dead) return;
+      setTpl(tplBuf);
+      if (saved && saved.rows && saved.rows.length) {
+        hist.reset({ rows: saved.rows, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
+        if (saved.term) setTerm(saved.term);
+        if (saved.dept != null) setDept(saved.dept);
+        if (saved.autoOn != null) setAutoOn(saved.autoOn);
+        setSettings(saved.settings || { programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
+        if (saved.vocabExtra) setVocabExtra(saved.vocabExtra);
+      }
+      setReady(true);
+    })();
+    return () => { dead = true; };
+  }, []);
+
+  /* ---- persistence ---- */
+  useEffect(() => {
+    if (!ready) return;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(async () => {
+      const doc = { rows, proofB64: proofBuf ? b64(proofBuf) : "", proofName, term, dept, autoOn, settings, vocabExtra, savedAt: Date.now() };
+      try { localStorage.setItem(LS_KEY, JSON.stringify(doc)); } catch (e) {}
+      try { if (store.db && store.uid) await store.db.collection("data/users/" + store.uid).doc(DOC).set(doc); } catch (e) {}
+    }, 900);
+    return () => clearTimeout(saveTimer.current);
+  }, [rows, proofBuf, proofName, term, dept, autoOn, settings, vocabExtra, ready, store]);
+
+  /* ---- derived ---- */
+  const allProgs = useMemo(() => { const m = {}; rows.forEach((r) => { const p = progOf(r.courseCode); if (p) m[p] = (m[p] || 0) + 1; }); return m; }, [rows]);
+  const activeProgs = progs || (settings.programs.length ? settings.programs : Object.keys(allProgs));
+  const chipProgs = [...settings.programs, ...Object.keys(allProgs).filter((p) => !settings.programs.includes(p)).sort()];
+  const attrList = useMemo(() => [...new Set([...settings.attrs, ...rows.flatMap((r) => r.attr.split("/").filter(Boolean))])], [settings.attrs, rows]);
+  const vocab = useMemo(() => {
+    const u = (k, vals) => [...new Set([...(vocabExtra[k] || []), ...vals.filter(Boolean)])].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    return {
+      rooms: u("rooms", rows.map((r) => r.room)), instructors: u("instructors", rows.map((r) => r.name)),
+      courses: u("courses", rows.map((r) => r.courseCode)), combined: u("combined", rows.map((r) => r.combined)),
+    };
+  }, [rows, vocabExtra]);
+  /* Remember every value ever entered, so lists survive deleted or replaced sections. */
+  useEffect(() => {
+    if (!ready) return;
+    setVocabExtra((x) => {
+      let changed = false; const n = { ...x };
+      Object.keys(vocab).forEach((k) => { if (vocab[k].length !== (x[k] || []).length) { n[k] = vocab[k]; changed = true; } });
+      return changed ? n : x;
+    });
+  }, [vocab, ready]);
+  const issues = useMemo(() => computeIssues(rows), [rows]);
+  const colors = useMemo(() => buildColors(rows, activeProgs), [rows, activeProgs.join()]);
+  const memory = useMemo(() => { const m = {}; rows.forEach((r) => { if (r.isNew && String(r.cr).trim() && String(r.hr).trim()) m[r.courseCode] = { cr: r.cr, hr: r.hr }; }); return m; }, [rows]);
+  const q = query.trim().toLowerCase();
+  const visible = useMemo(() => rows.filter((r) => {
+    if (!activeProgs.includes(progOf(r.courseCode)) && r.courseCode) return false;
+    if (r.status === "C" && !showCx && !isChanged(r)) return false;
+    if (r.status === "C" && !showCx) return false;
+    if (q && ![r.courseCode, r.section, r.room, r.name, r.combined].join(" ").toLowerCase().includes(q)) return false;
+    return true;
+  }), [rows, activeProgs.join(), showCx, q]);
+  const nAdded = rows.filter((r) => r.isNew && r.status !== "C").length;
+  const nChanged = rows.filter((r) => !r.isNew && isChanged(r)).length;
+  const issueList = useMemo(() => {
+    const out = [];
+    rows.forEach((r) => (issues.get(r.id) || []).forEach((m) => out.push({ id: r.id, label: labelOf(r), ...m })));
+    return out.sort((a, b) => (a.level === b.level ? 0 : a.level === "err" ? -1 : 1));
+  }, [rows, issues]);
+  const nErr = issueList.filter((i) => i.level === "err").length;
+
+  /* ---- actions ---- */
+  const setRows = (fn) => hist.set((s) => ({ ...s, rows: fn(s.rows) }));
+  const patch = (id, p) => setRows((rs) => patchRows(rs, id, p));
+  const openRow = (id) => { setDraft(null); setOpenId(id); };
+  const move = (id, from, to, ns, ne) => {
+    const r = rows.find((x) => x.id === id); if (!r) return;
+    const set = new Set(splitDays(r.days)); set.delete(from); set.add(to);
+    patch(id, { days: orderDays(set), start: ns, end: ne });
+    say(`${labelOf(r)} moved to ${DAY_NAME[to]} ${fmt12(ns)}`, true);
+  };
+  const cancelRow = (id) => { const r = rows.find((x) => x.id === id); patch(id, { status: "C" }); say(`${labelOf(r)} marked Cancel`, true); };
+  const revert = (id) => { setRows((rs) => rs.map((r) => (r.id === id ? revertRow(r) : r))); say("Reverted to the proof", true); };
+  const del = (id) => { const r = rows.find((x) => x.id === id); setRows((rs) => rs.filter((x) => x.id !== id)); if (openId === id) setOpenId(null); say(`${labelOf(r)} deleted`, true); };
+  const newDraft = (over) => {
+    const code = over && over.courseCode ? over.courseCode : (activeProgs.length === 1 ? "" : "");
+    const d = blankRow({ ...over, courseCode: code });
+    const mem = memory[d.courseCode]; if (mem) { d.cr = mem.cr; d.hr = mem.hr; }
+    setOpenId(null); setDraft(d);
+  };
+  const dup = (id) => {
+    const r = rows.find((x) => x.id === id);
+    const d = blankRow({ courseCode: r.courseCode, room: r.room, days: r.days, start: r.start, end: r.end, mode: r.mode, attr: r.attr, name: r.name, cr: r.isNew ? r.cr : (memory[r.courseCode] || {}).cr || "", hr: r.isNew ? r.hr : (memory[r.courseCode] || {}).hr || "" });
+    d.section = suggestSection(rows, d.courseCode, d.mode, d.start, d.id);
+    setOpenId(null); setDraft(d);
+  };
+  const saveDrawer = (d, isNewDraft) => {
+    const clean = { ...d, section: d.section.trim(), courseCode: normCourse(d.courseCode), room: normRoom(d.room), attr: normAttr(d.attr) };
+    if (isNewDraft) { setRows((rs) => [...rs, clean]); say(`${labelOf(clean)} added`, true); setDraft(null); setOpenId(null); }
+    else { const { id, ...rest } = clean; setRows((rs) => patchRows(rs, id, rest)); say(`${labelOf(clean)} saved`, true); setOpenId(null); }
+  };
+
+  /* ---- import ---- */
+  const doImport = async (file) => {
+    try {
+      const isCsv = /\.csv$/i.test(file.name);
+      const buf = isCsv ? null : await file.arrayBuffer();
+      const p = isCsv ? readCsv(await file.text()) : await readProof(buf);
+      if (!p.rows.length) throw new Error("No sections found. Course cells should look like “ANI 301 - 0900”.");
+      hist.reset({ rows: p.rows, proofBuf: buf, proofName: file.name });
+      setProgs(null); setOpenId(null); setDraft(null); setErr("");
+      say(`${p.rows.length} sections loaded from ${file.name}`);
+      if (!settings.configured) setShowSettings(true);
+    } catch (e) { setModal({ title: "Could not import", body: e.message || String(e), ok: "Close" }); }
+  };
+  const pickFile = (file) => {
+    if (!file) return;
+    if (nAdded || nChanged) setModal({ title: "Replace the current schedule?", body: `You have ${nAdded} added and ${nChanged} changed section${nAdded + nChanged > 1 ? "s" : ""}. Importing replaces them. Export first if you need them.`, ok: "Replace", cancel: "Keep current", onOk: () => doImport(file) });
+    else doImport(file);
+  };
+
+  const loadSample = async () => {
+    const buf = unb64(SEED_PROOF);
+    const p = await readProof(buf);
+    hist.reset({ rows: p.rows, proofBuf: buf, proofName: "Sample_Fall_2027_Media_Arts_Tech_Proof.xlsx" });
+    setSettings({ programs: ["ANI"], attrs: BASE_ATTRS, configured: true });
+    setDept("Media Arts & Technology"); setProgs(null);
+  };
+
+  /* ---- export ---- */
+  const save = async (name, data) => {
+    if (!dl) return say("Saving files is not available in this view.");
+    try { await dl.save({ filename: name, data }); say(`${name} ready`); }
+    catch (e) {
+      const c = e && e.code;
+      if (c === "declined") return;
+      say(c === "host_unavailable" ? "This app cannot save files. Open the page in a browser." : `Could not save: ${(e && e.message) || c}`);
+    }
+  };
+  const exportAdd = async () => {
+    try { await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet.xlsx`, await buildAdditions(tpl, rows, term, dept)); }
+    catch (e) { say("Export failed: " + e.message); }
+  };
+  const exportProof = async () => {
+    try {
+      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term);
+      const base = (proofName || "Proof.xlsx").replace(/\.xlsx$/i, "");
+      await save(`${base}_annotated.xlsx`, buf);
+    } catch (e) { say("Export failed: " + e.message); }
+  };
+
+  /* ---- keyboard undo/redo ---- */
+  useEffect(() => {
+    const k = (e) => {
+      const t = e.target && e.target.tagName;
+      if (t === "INPUT" || t === "TEXTAREA" || t === "SELECT") return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? hist.redo() : hist.undo(); }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") { e.preventDefault(); hist.redo(); }
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  const drawerRow = draft || rows.find((r) => r.id === openId);
+  const canSave = !!dl;
+
+  return (
+    <VocabCtx.Provider value={vocab}>
+    <div className="app">
+      <header className="band">
+        <div className="bandtop">
+          <div className="brand">
+            <div className="logo" aria-hidden>▦</div>
+            <div><h1>Schedule Builder <span className="beta">beta</span></h1><div className="bsub">{dept ? dept + " · " : ""}{proofName ? proofName : "No proof loaded"}</div></div>
+          </div>
+          <div className="meta">
+            <label>Term<input className="cell" value={term} onChange={(e) => setTerm(e.target.value)} /></label>
+            <label>Department<input className="cell" value={dept} onChange={(e) => setDept(e.target.value)} /></label>
+          </div>
+          <div className="actions">
+            <button className="btn" disabled={!hist.canUndo} onClick={hist.undo} title="Undo (Ctrl+Z)">↶ Undo</button>
+            <button className="btn" disabled={!hist.canRedo} onClick={hist.redo} title="Redo (Ctrl+Y)">↷ Redo</button>
+            <button className="btn" onClick={() => setShowSettings(true)}>Settings</button>
+            <button className="btn" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
+            <button className="btn primary" onClick={() => newDraft({ days: "", mode: "P" })}>+ Add section</button>
+            <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} />
+          </div>
+        </div>
+        <div className="stats">
+          <div className="stat"><b>{visible.length}</b><span>shown</span></div>
+          <div className="stat"><b>{nAdded}</b><span>added</span></div>
+          <div className="stat"><b>{nChanged}</b><span>changed</span></div>
+          <button className={"stat btnstat" + (nErr ? " bad" : "")} onClick={() => setIssuesOpen((v) => !v)} aria-expanded={issuesOpen}><b>{nErr}</b><span>{issueList.length - nErr ? `errors · ${issueList.length - nErr} notes` : "errors"}</span></button>
+        </div>
+        {issuesOpen ? (
+          <div className="issues">
+            {issueList.length ? issueList.map((i, k) => <button key={k} className={"issue " + i.level} onClick={() => openRow(i.id)}><b>{i.label}</b> {i.msg}</button>) : <div className="muted">No issues found.</div>}
+          </div>) : null}
+      </header>
+
+      <nav className="tabs" role="tablist">
+        {[["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => (
+          <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<span className="badge">{n}</span></button>
+        ))}
+      </nav>
+
+      <div className="filters">
+        <div className="chips">
+          {chipProgs.map((p) => (
+            <Chip key={p} on={activeProgs.includes(p)} onClick={() => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p])}>{p} <i>{allProgs[p] || 0}</i></Chip>
+          ))}
+        </div>
+        <input className="cell search" type="search" placeholder="Search course, room, instructor" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <label className="toggle"><input type="checkbox" checked={showCx} onChange={(e) => setShowCx(e.target.checked)} /> Show cancelled</label>
+      </div>
+      {err ? <div className="banner">{err}</div> : null}
+
+      <main className={"main" + (drawerRow ? " withdrawer" : "")}>
+        <div className="pane">
+          {!ready ? <div className="empty">Loading…</div> : !rows.length ? (
+            <div className="welcome">
+              <h2>Start with the Registrar’s proof</h2>
+              <p>Import your department’s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof.</p>
+              <ol>
+                <li>Import the proof from the Registrar.</li>
+                <li>Choose your department’s program acronyms in Settings.</li>
+                <li>Move, edit and add sections. Everything saves in this browser.</li>
+              </ol>
+              <div className="actions">
+                <button className="btn primary" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
+                <button className="btn" onClick={loadSample}>Try the sample (Media Arts &amp; Technology)</button>
+              </div>
+            </div>
+          ) : tab === "calendar" ? (
+            <CalendarView rows={visible} issues={issues} colors={colors} onOpen={openRow} onMove={move}
+              onCreate={(d, m) => newDraft({ days: d, start: m, end: m + 75, mode: "P" })} />
+          ) : tab === "sections" ? (
+            <GridView rows={visible} issues={issues} colors={colors} onPatch={patch} onOpen={openRow} onDup={dup} onCancel={cancelRow} onRevert={revert} onDelete={del} selected={openId} memory={memory} />
+          ) : (
+            <ChangesView rows={rows} autoOn={autoOn} setAutoOn={setAutoOn} onOpen={openRow} onExportAdd={exportAdd} onExportProof={exportProof}
+              canSave={canSave && (tab === "changes")} issues={issues} term={term} dept={dept} />
+          )}
+          {tab === "changes" && dl === null ? <p className="hint warn">File saving is not available in this view. Open the page in a browser to export.</p> : null}
+          {tab === "changes" && !proofBuf && ready ? <p className="hint warn">The annotated proof needs the original .xlsx. Import it to enable that export.</p> : null}
+        </div>
+        {drawerRow ? (
+          <Drawer key={drawerRow.id} row={drawerRow} rows={rows} isNewDraft={!!draft} memory={memory} attrList={attrList}
+            autoOn={autoOn} onSave={saveDrawer} onClose={() => { setDraft(null); setOpenId(null); }} onDelete={del} />
+        ) : null}
+      </main>
+
+      {toast ? (
+        <div className="toast" role="status">
+          <span>{toast.msg}</span>
+          {toast.undo ? <button onClick={() => { hist.undo(); setToast(null); }}>Undo</button> : null}
+        </div>) : null}
+      {showSettings ? (
+        <Modal title="Department settings" onClose={() => { setSettings((s) => ({ ...s, configured: true })); setShowSettings(false); }}
+          actions={<button className="btn primary" onClick={() => { setSettings((s) => ({ ...s, configured: true })); setProgs(null); setShowSettings(false); }}>Done</button>}>
+          <div className="sform">
+            <Field label="Department name"><input className="cell" value={dept} onChange={(e) => setDept(e.target.value)} placeholder="Printed on the Additions worksheet" /></Field>
+            <Field label="Term"><input className="cell" value={term} onChange={(e) => setTerm(e.target.value)} placeholder="e.g. Fall 2027" /></Field>
+            <div><div className="flabel">Your program acronyms</div>
+              <TagEditor values={settings.programs} onChange={(v) => setSettings((s) => ({ ...s, programs: v }))} placeholder="Type an acronym, press Enter" suggestions={Object.keys(allProgs).sort()} />
+              <div className="fhint">These are shown by default and listed first. Other programs in the proof stay available as filters.</div></div>
+            <div><div className="flabel">Course attributes</div>
+              <TagEditor values={settings.attrs} onChange={(v) => setSettings((s) => ({ ...s, attrs: v }))} placeholder="Add an attribute, e.g. ZTC" />
+              <div className="fhint">Offered as chips when editing a section. Attributes already in the proof are always included.</div></div>
+          </div>
+        </Modal>) : null}
+      {modal ? (
+        <Modal title={modal.title} onClose={() => setModal(null)}
+          actions={<>{modal.cancel ? <button className="btn" onClick={() => setModal(null)}>{modal.cancel}</button> : null}
+            <button className="btn primary" onClick={() => { const f = modal.onOk; setModal(null); f && f(); }}>{modal.ok}</button></>}>
+          <p>{modal.body}</p>
+        </Modal>) : null}
+    </div>
+    </VocabCtx.Provider>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
