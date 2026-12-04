@@ -134,7 +134,7 @@ function blankRow(over) {
   return {
     id: uid(), src: null, isNew: true, status: "A", combined: "", courseCode: "", section: "",
     room: "", days: "", start: null, end: null, mode: "P", attr: "", name: "", note: "",
-    cr: "", hr: "", origComments: "", orig: null, ...over,
+    cr: "", hr: "", release: "", origComments: "", orig: null, ...over,
   };
 }
 const labelOf = (r) => `${r.courseCode || "New section"}${r.section ? "-" + r.section : ""}`;
@@ -161,7 +161,7 @@ function autoNote(r) {
   if (!ch.length) return "";
   if (r.status === "C" && r.orig.status !== "C") return "Cancel section";
   const p = [];
-  if (ch.includes("status")) p.push(r.status === "S" ? "Change status to Standby" : `Change status to ${r.status}`);
+  if (ch.includes("status")) p.push(r.status === "S" ? "Change status to Standby" + (r.release ? ` (release: ${r.release})` : "") : `Change status to ${r.status}`);
   if (ch.some((k) => k === "days" || k === "start" || k === "end")) {
     p.push(`Change days/times to ${whenOf(r)} (was ${whenOf(r.orig)})`);
   }
@@ -187,6 +187,16 @@ const FIELD_SHOW = {
 };
 function diffList(r) {
   return changedFields(r).map((k) => ({ key: k, label: FIELD_LABEL[k], was: FIELD_SHOW[k](r.orig[k]), now: FIELD_SHOW[k](r[k]) }));
+}
+
+const addMatch = (r, f) => f === "all" || (f === "live" && r.status !== "S") || (f === "standby" && r.status === "S") || (f.startsWith("rel:") && r.status === "S" && (r.release || "") === f.slice(4));
+const releaseOf = (r) => (r.release || "").trim();
+/* A released section takes its combined partners with it. */
+function withPartners(rows, ids) {
+  const set = new Set(ids);
+  const tags = new Set(rows.filter((r) => set.has(r.id) && r.combined).map((r) => r.combined));
+  rows.forEach((r) => { if (r.combined && tags.has(r.combined) && r.status === "S") set.add(r.id); });
+  return set;
 }
 
 /* ---------- validation ---------- */

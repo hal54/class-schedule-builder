@@ -10,11 +10,13 @@ Made for the Media Arts and Technology Department at BMCC (CUNY) and shared for 
 2. **Choose your programs.** In **Settings**, set your department name, term, program acronyms (for example ANI, MES) and course attributes (OERS, WRIC, HON, WI, ZTC, or your own).
 3. **Plan.**
    - **Calendar:** drag a block to move it, click it to edit, click an empty slot to add a section.
+   - **Day view:** pick a single day above the calendar (or click a day heading) to give it the full width. Useful when several programs are shown.
    - **Sections:** an inline editable grid with live checks.
+   - **Standby:** set a section to S to hold its room and time without going live. The Standby tab groups sections into named release waves, and each wave can be set to Active together. “Copy note for Registrar” lists a wave’s sections. Filter the calendar to All, Live only or Standby only.
    - **Add section** suggests a section number from the start time (05xx for online asynchronous), duration presets, free rooms for the chosen time, and CR/HR remembered per course. Room, instructor, course and combined-tag fields offer everything entered before.
    - Room conflicts, instructor double-booking and duplicate sections are flagged as you type. Combined sections move together.
 4. **Export** from the **Changes** tab:
-   - **Additions worksheet:** new sections on the Registrar's "Add Only" template, with Term and Department filled in.
+   - **Additions worksheet:** new sections on the Registrar's "Add Only" template, with Term and Department filled in. Choose everything, live sections only, or one standby wave per worksheet.
    - **Annotated proof:** your original workbook with its formatting intact, changed cells highlighted, an automatic change note plus your own note in Comments, cancelled sections marked Status C, and a **Change Log** sheet listing every change and addition.
 
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit.

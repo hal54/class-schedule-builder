@@ -28,8 +28,11 @@ function App() {
   const [store, setStore] = useState({ db: null, uid: null });
   const [err, setErr] = useState("");
   const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
-  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [] });
+  const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [] });
   const [showSettings, setShowSettings] = useState(false);
+  const [focusDay, setFocusDay] = useState(null);
+  const [sbMode, setSbMode] = useState("show");
+  const [addFilter, setAddFilter] = useState("all");
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -103,6 +106,7 @@ function App() {
     return {
       rooms: u("rooms", rows.map((r) => r.room)), instructors: u("instructors", rows.map((r) => r.name)),
       courses: u("courses", rows.map((r) => r.courseCode)), combined: u("combined", rows.map((r) => r.combined)),
+      releases: u("releases", rows.map((r) => releaseOf(r))),
     };
   }, [rows, vocabExtra]);
   /* Remember every value ever entered, so lists survive deleted or replaced sections. */
@@ -120,11 +124,14 @@ function App() {
   const q = query.trim().toLowerCase();
   const visible = useMemo(() => rows.filter((r) => {
     if (!activeProgs.includes(progOf(r.courseCode)) && r.courseCode) return false;
-    if (r.status === "C" && !showCx && !isChanged(r)) return false;
     if (r.status === "C" && !showCx) return false;
+    if (sbMode === "hide" && r.status === "S") return false;
+    if (sbMode === "only" && r.status !== "S") return false;
     if (q && ![r.courseCode, r.section, r.room, r.name, r.combined].join(" ").toLowerCase().includes(q)) return false;
     return true;
-  }), [rows, activeProgs.join(), showCx, q]);
+  }), [rows, activeProgs.join(), showCx, q, sbMode]);
+  const standbyRows = useMemo(() => rows.filter((r) => r.status === "S" && (activeProgs.includes(progOf(r.courseCode)) || !r.courseCode) && (!q || [r.courseCode, r.section, r.room, r.name, r.release].join(" ").toLowerCase().includes(q))), [rows, activeProgs.join(), q]);
+  const releases = useMemo(() => [...new Set(rows.filter((r) => r.isNew && r.status === "S").map(releaseOf))].sort((a, b) => (a === "" ? 1 : b === "" ? -1 : a.localeCompare(b, undefined, { numeric: true }))), [rows]);
   const nAdded = rows.filter((r) => r.isNew && r.status !== "C").length;
   const nChanged = rows.filter((r) => !r.isNew && isChanged(r)).length;
   const issueList = useMemo(() => {
@@ -143,6 +150,17 @@ function App() {
     const set = new Set(splitDays(r.days)); set.delete(from); set.add(to);
     patch(id, { days: orderDays(set), start: ns, end: ne });
     say(`${labelOf(r)} moved to ${DAY_NAME[to]} ${fmt12(ns)}`, true);
+  };
+  const goLive = (ids, label) => {
+    const set = withPartners(rows, ids);
+    setRows((rs) => rs.map((r) => (set.has(r.id) && r.status === "S" ? { ...r, status: "A" } : r)));
+    say(`${set.size} section${set.size === 1 ? "" : "s"} set to Active${label ? " · " + label : ""}`, true);
+  };
+  const renameRelease = (ids, label) => { const s = new Set(ids); setRows((rs) => rs.map((r) => (s.has(r.id) ? { ...r, release: label } : r))); };
+  const copyNote = async (label, list) => {
+    const txt = `Please change these Standby sections to Active${label ? " (" + label + ")" : ""}:\n` + list.map((r) => `- ${labelOf(r)}  ${whenOf(r)}${r.room ? "  " + r.room : ""}`).join("\n");
+    try { await navigator.clipboard.writeText(txt); say("Note copied"); }
+    catch (e) { setModal({ title: "Note for the Registrar", body: txt, ok: "Close", pre: true }); }
   };
   const cancelRow = (id) => { const r = rows.find((x) => x.id === id); patch(id, { status: "C" }); say(`${labelOf(r)} marked Cancel`, true); };
   const revert = (id) => { setRows((rs) => rs.map((r) => (r.id === id ? revertRow(r) : r))); say("Reverted to the proof", true); };
@@ -203,7 +221,8 @@ function App() {
     }
   };
   const exportAdd = async () => {
-    try { await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet.xlsx`, await buildAdditions(tpl, rows, term, dept)); }
+    try { const sfx = addFilter === "all" ? "" : "_" + fileSafe(addFilter === "live" ? "Live" : addFilter === "standby" ? "Standby" : "Standby_" + (addFilter.slice(4) || "unassigned"));
+      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept)); }
     catch (e) { say("Export failed: " + e.message); }
   };
   const exportProof = async () => {
@@ -264,7 +283,7 @@ function App() {
       </header>
 
       <nav className="tabs" role="tablist">
-        {[["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => (
+        {[["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => (
           <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>{l}<span className="badge">{n}</span></button>
         ))}
       </nav>
@@ -276,6 +295,9 @@ function App() {
           ))}
         </div>
         <input className="cell search" type="search" placeholder="Search course, room, instructor" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="seg small" role="group" aria-label="Standby sections">
+          {[["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => <button key={k} type="button" className={sbMode === k ? "on" : ""} aria-pressed={sbMode === k} onClick={() => setSbMode(k)}>{l}</button>)}
+        </div>
         <label className="toggle"><input type="checkbox" checked={showCx} onChange={(e) => setShowCx(e.target.checked)} /> Show cancelled</label>
       </div>
       {err ? <div className="banner">{err}</div> : null}
@@ -298,12 +320,14 @@ function App() {
             </div>
           ) : tab === "calendar" ? (
             <CalendarView rows={visible} issues={issues} colors={colors} onOpen={openRow} onMove={move}
-              onCreate={(d, m) => newDraft({ days: d, start: m, end: m + 75, mode: "P" })} />
+              onCreate={(d, m) => newDraft({ days: d, start: m, end: m + 75, mode: "P" })} focusDay={focusDay} setFocusDay={setFocusDay} />
           ) : tab === "sections" ? (
             <GridView rows={visible} issues={issues} colors={colors} onPatch={patch} onOpen={openRow} onDup={dup} onCancel={cancelRow} onRevert={revert} onDelete={del} selected={openId} memory={memory} />
+          ) : tab === "standby" ? (
+            <StandbyView rows={standbyRows} issues={issues} colors={colors} onOpen={openRow} onPatch={patch} onRename={renameRelease} onGoLive={goLive} onCopy={copyNote} onAdd={() => newDraft({ status: "S", mode: "P" })} />
           ) : (
             <ChangesView rows={rows} autoOn={autoOn} setAutoOn={setAutoOn} onOpen={openRow} onExportAdd={exportAdd} onExportProof={exportProof}
-              canSave={canSave && (tab === "changes")} issues={issues} term={term} dept={dept} />
+              canSave={canSave && (tab === "changes")} issues={issues} term={term} dept={dept} addFilter={addFilter} setAddFilter={setAddFilter} releases={releases} />
           )}
           {tab === "changes" && dl === null ? <p className="hint warn">File saving is not available in this view. Open the page in a browser to export.</p> : null}
           {tab === "changes" && !proofBuf && ready ? <p className="hint warn">The annotated proof needs the original .xlsx. Import it to enable that export.</p> : null}
@@ -337,7 +361,7 @@ function App() {
         <Modal title={modal.title} onClose={() => setModal(null)}
           actions={<>{modal.cancel ? <button className="btn" onClick={() => setModal(null)}>{modal.cancel}</button> : null}
             <button className="btn primary" onClick={() => { const f = modal.onOk; setModal(null); f && f(); }}>{modal.ok}</button></>}>
-          <p>{modal.body}</p>
+          {modal.pre ? <textarea className="cell" readOnly rows={8} value={modal.body} onFocus={(e) => e.target.select()} /> : <p>{modal.body}</p>}
         </Modal>) : null}
     </div>
     </VocabCtx.Provider>

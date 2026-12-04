@@ -1,0 +1,41 @@
+const {chromium}=require("playwright");const fs=require("fs");const path=require("path");
+const R=p=>fs.readFileSync(path.join(__dirname,"..",p));
+(async()=>{
+const b=await chromium.launch();const ctx=await b.newContext({viewport:{width:1440,height:900},deviceScaleFactor:1});
+const page=await ctx.newPage();const errs=[];
+page.on("pageerror",e=>errs.push("PAGEERR "+e.message));page.on("console",m=>{if(m.type()==="error")errs.push("CONSOLE "+m.text())});
+await page.route("**/*",route=>{const u=route.request().url();
+ if(u.includes("react.production"))return route.fulfill({body:R("node_modules/react/umd/react.production.min.js"),contentType:"text/javascript"});
+ if(u.includes("react-dom.production"))return route.fulfill({body:R("node_modules/react-dom/umd/react-dom.production.min.js"),contentType:"text/javascript"});
+ if(u.includes("exceljs.min"))return route.fulfill({body:R("node_modules/exceljs/dist/exceljs.min.js"),contentType:"text/javascript"});
+ if(u.includes("fonts.g"))return route.abort();
+ if(u.endsWith("/index.html")||u.endsWith("test.local/"))return route.fulfill({body:R("index.html"),contentType:"text/html"});
+ if(u.includes("/seed/"))return route.fulfill({body:R("sample/"+u.split("/seed/")[1]),contentType:"application/octet-stream"});
+ route.abort();});
+await page.addInitScript(()=>{window.__saved=[];window.claude={use:async n=>n==="downloads"?{save:async r=>{window.__saved.push({f:r.filename,d:Array.from(new Uint8Array(r.data))});return{status:"saved"}}}:null};});
+fs.mkdirSync(path.join(__dirname,"out"),{recursive:true});await page.goto("https://test.local/index.html");
+await page.waitForSelector(".welcome");await page.click("text=Try the sample");await page.waitForSelector(".blk");
+// focus day
+await page.click(".viewbar button:has-text('Thu')");
+console.log("focus cols",await page.locator(".daycol").count(),"blocks",await page.locator(".blk").count());
+const w=await page.locator(".daycol").first().boundingBox();console.log("day width",Math.round(w.width));
+await page.screenshot({path:"test/out/day.png"});
+await page.click(".viewbar button:has-text('Week')");
+console.log("week cols",await page.locator(".daycol").count());
+// standby: mark a section standby via grid
+await page.click("text=Sections");await page.waitForSelector(".sg");
+await page.locator(".sg tbody tr select").first().selectOption("S");
+await page.locator(".sg tbody tr select").nth(2).selectOption("S");
+await page.click(".tabs button:has-text('Standby')");
+console.log("standby groups",await page.locator(".sb-group").count(),(await page.locator(".sb-group").first().innerText()).replace(/\n+/g," | "));
+const inp=page.locator(".sb-group .combo input").first();await inp.click();await inp.fill("Wave 2");await inp.press("Enter");
+console.log("group label now",await page.locator(".sb-group .combo input").first().inputValue());
+await page.click("text=Add standby section");await page.waitForSelector(".drawer");
+console.log("drawer release field:",await page.locator(".drawer").innerText().then(t=>t.includes("RELEASE PLAN")));
+await page.locator(".drawer .btn:has-text('Close')").click();
+await page.locator(".sb-group .btn.primary").first().click();
+console.log("toast",await page.locator(".toast").innerText());
+console.log("standby after go-live",await page.locator(".sb-group").count());
+await page.click(".tabs button:has-text('Changes')");
+console.log((await page.locator(".cards").innerText()).replace(/\n+/g," | ").slice(0,400));
+console.log("errors",errs);await b.close();})();

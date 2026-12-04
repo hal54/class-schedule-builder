@@ -215,6 +215,10 @@ function Drawer({ row, rows, isNewDraft, memory, attrList, onSave, onClose, onDe
           <div><div className="flabel">Status</div><Seg value={d.status} options={STATUSES.map((s) => ({ code: s.code, label: s.label }))} onChange={(c) => upd({ status: c })} /></div>
           <div><div className="flabel">Mode</div><Seg value={d.mode} options={MODES.map((m) => ({ ...m, short: m.code }))} onChange={setMode} /></div>
         </div>
+        {d.status === "S" ? (
+          <Field label="Release plan" hint="Standby sections hold their room and time but are not live. Name the wave they go live with, e.g. “Wave 2” or “Jan 15”.">
+            <Combo kind="releases" value={d.release || ""} placeholder="e.g. Wave 2" onChange={(x) => upd({ release: x })} onCommit={(x) => upd({ release: x.trim() })} />
+          </Field>) : null}
         {d.mode !== "OA" ? (<>
           <div>
             <div className="flabel">Days</div>

@@ -5,7 +5,7 @@ const HOUR_H = 46, CAL_START = 8 * 60, CAL_END = 22 * 60;
 const CAL_DAYS = ["M", "Tu", "W", "Th", "F", "Sa"];
 const snap = (m, s = 5) => Math.round(m / s) * s;
 
-function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate }) {
+function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay, setFocusDay }) {
   const drag = useRef(null);
   const justDragged = useRef(false);
   const [hover, setHover] = useState(null);
@@ -14,23 +14,36 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate }) {
   for (let m = CAL_START; m < CAL_END; m += 60) hours.push(m);
   const meeting = rows.filter(hasMeeting);
   const loose = rows.filter((r) => !hasMeeting(r) && r.status !== "C");
+  const days = focusDay ? [focusDay] : CAL_DAYS;
+  const dayItems = {};
+  CAL_DAYS.forEach((d) => { dayItems[d] = assignLanes(meeting.filter((r) => splitDays(r.days).includes(d)).map((r) => ({ r, start: Math.max(r.start, CAL_START), end: Math.min(r.end, CAL_END) }))); });
+  const laneMax = focusDay ? Math.max(1, ...dayItems[focusDay].map((x) => x.laneCount)) : 1;
+  const gridStyle = focusDay
+    ? { gridTemplateColumns: "54px minmax(0,1fr)", minWidth: Math.max(480, 54 + laneMax * 150) }
+    : null;
   const yToMin = (e, el, off = 0) => {
     const rect = el.getBoundingClientRect();
     return CAL_START + ((e.clientY - rect.top) / HOUR_H) * 60 - off;
   };
   return (
     <div>
+      <div className="viewbar" role="group" aria-label="Calendar view">
+        <button type="button" className={!focusDay ? "on" : ""} aria-pressed={!focusDay} onClick={() => setFocusDay(null)}>Week</button>
+        {CAL_DAYS.map((d) => <button key={d} type="button" className={focusDay === d ? "on" : ""} aria-pressed={focusDay === d} onClick={() => setFocusDay(focusDay === d ? null : d)}>{DAY_NAME[d]}</button>)}
+        {focusDay ? <span className="muted vb-note">{DAY_NAME[focusDay]} at full width · {dayItems[focusDay].length} meeting{dayItems[focusDay].length === 1 ? "" : "s"}</span> : null}
+      </div>
       <div className="cal" role="grid" aria-label="Weekly schedule">
-        <div className="cal-head">
+        <div className="cal-head" style={gridStyle}>
           <div className="gutter" />
-          {CAL_DAYS.map((d, i) => <div key={d} className={"dayhead" + (i % 2 ? " odd" : "")}>{DAY_NAME[d]}</div>)}
+          {days.map((d) => <button type="button" key={d} className={"dayhead" + (CAL_DAYS.indexOf(d) % 2 ? " odd" : "")} title={focusDay ? "Back to the week" : "Show only " + DAY_NAME[d] + " at full width"} onClick={() => setFocusDay(focusDay ? null : d)}>{DAY_NAME[d]}{focusDay ? " · back to week" : ""}</button>)}
         </div>
-        <div className="cal-body" style={{ height }}>
+        <div className="cal-body" style={{ height, ...gridStyle }}>
           <div className="gutter">
             {hours.map((m) => <div key={m} className="hlabel" style={{ top: ((m - CAL_START) / 60) * HOUR_H }}>{fmt12(m).replace(":00", "")}</div>)}
           </div>
-          {CAL_DAYS.map((d, i) => {
-            const items = assignLanes(meeting.filter((r) => splitDays(r.days).includes(d)).map((r) => ({ r, start: Math.max(r.start, CAL_START), end: Math.min(r.end, CAL_END) })));
+          {days.map((d) => {
+            const items = dayItems[d];
+            const i = CAL_DAYS.indexOf(d);
             return (
               <div key={d} className={"daycol" + (i % 2 ? " odd" : "") + (hover === d ? " over" : "")}
                 onClick={(e) => { if (e.target !== e.currentTarget) return; onCreate(d, Math.min(CAL_END - 75, snap(yToMin(e, e.currentTarget), 15))); }}
@@ -64,7 +77,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate }) {
                       <span className="b1">{r.courseCode}<i>-{r.section}</i></span>
                       <span className="b2">{fmt12(r.start).replace(" ", "")}–{fmt12(r.end).replace(" ", "")}</span>
                       {end - start >= 70 ? <span className="b3">{r.room}{r.name ? " · " + r.name.split(",")[0] : ""}</span> : null}
-                      {r.isNew ? <em className="tag new">NEW</em> : isChanged(r) ? <em className="tag mod">EDITED</em> : null}
+                      {r.status === "S" ? <em className="tag sbt">STANDBY</em> : r.isNew ? <em className="tag new">NEW</em> : isChanged(r) ? <em className="tag mod">EDITED</em> : null}
                     </button>
                   );
                 })}
@@ -95,7 +108,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
     <div className="gridwrap">
       <table className="sg">
         <thead><tr>
-          <th>Stat</th><th>Course</th><th>Sec</th><th>Days</th><th>Start</th><th>End</th><th>Room</th><th>Mode</th><th>Attr</th><th>Instructor</th><th>Combined</th><th>CR/HR</th><th>Note</th><th />
+          <th>Stat</th><th>Course</th><th>Sec</th><th>Days</th><th>Start</th><th>End</th><th>Room</th><th>Mode</th><th>Attr</th><th>Instructor</th><th>Combined</th><th>Release</th><th>CR/HR</th><th>Note</th><th />
         </tr></thead>
         <tbody>
           {sorted.map((r) => {
@@ -117,6 +130,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
                   <td><CommitInput className={cls("attr")} value={r.attr} width={96} upper onCommit={(v) => onPatch(r.id, { attr: normAttr(v) })} /></td>
                   <td><Combo kind="instructors" className={cls("name")} value={r.name} width={140} onCommit={(v) => onPatch(r.id, { name: v.trim() })} /></td>
                   <td><Combo kind="combined" className={cls("combined")} value={r.combined} width={120} onCommit={(v) => onPatch(r.id, { combined: v.trim() })} /></td>
+                  <td>{r.status === "S" ? <Combo kind="releases" value={r.release || ""} width={100} placeholder="Wave" onCommit={(v) => onPatch(r.id, { release: v.trim() })} /> : <span className="muted">—</span>}</td>
                   <td>{r.isNew ? <span className="crhr"><CommitInput value={r.cr} width={34} onCommit={(v) => onPatch(r.id, { cr: v.trim() })} /><CommitInput value={r.hr} width={34} onCommit={(v) => onPatch(r.id, { hr: v.trim() })} /></span> : <span className="muted">—</span>}</td>
                   <td><CommitInput value={r.note} width={130} placeholder={isChanged(r) ? "add a note" : ""} onCommit={(v) => onPatch(r.id, { note: v })} /></td>
                   <td className="acts">
@@ -127,7 +141,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
                       : r.status !== "C" ? <button className="icon" title="Cancel section" aria-label="Cancel section" onClick={() => onCancel(r.id)}>⊘</button> : null}
                   </td>
                 </tr>
-                {iss ? <tr className="msgrow"><td colSpan={14}><Msgs list={iss} /></td></tr> : null}
+                {iss ? <tr className="msgrow"><td colSpan={15}><Msgs list={iss} /></td></tr> : null}
               </React.Fragment>
             );
           })}
@@ -138,10 +152,59 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
 }
 
 /* =====================================================================
+   Standby tab: plan ahead, release in waves
+===================================================================== */
+function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive, onCopy, onAdd }) {
+  const groups = useMemo(() => {
+    const m = new Map();
+    rows.forEach((r) => { const k = releaseOf(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); });
+    return [...m.entries()].sort((a, b) => (a[0] === "" ? 1 : b[0] === "" ? -1 : a[0].localeCompare(b[0], undefined, { numeric: true })));
+  }, [rows]);
+  return (
+    <div className="standby">
+      <div className="sb-intro">
+        <div>
+          <b>Standby sections</b> hold their room and time but are not live. Group them into release waves, then set a wave to Active when it is ready to go live.
+        </div>
+        <button className="btn primary" onClick={onAdd}>+ Add standby section</button>
+      </div>
+      {!groups.length ? <div className="empty">No standby sections. Add one here, or set a section’s status to S.</div> : null}
+      {groups.map(([label, list]) => (
+        <section key={label || "none"} className="card sb-group">
+          <header>
+            <div className="sb-title">
+              <span className="flabel inl">{label ? "Release" : "Not yet assigned"}</span>
+              <Combo kind="releases" value={label} width={190} placeholder={label ? "" : "Name this wave"} onCommit={(v) => onRename(list.map((r) => r.id), v.trim())} />
+              <span className="count">{list.length}</span>
+            </div>
+            <div className="sb-actions">
+              <button className="btn small" onClick={() => onCopy(label, list)}>Copy note for Registrar</button>
+              <button className="btn small primary" onClick={() => onGoLive(list.map((r) => r.id), label)}>Go live ({list.length})</button>
+            </div>
+          </header>
+          <ul className="clist sb-list">
+            {list.map((r) => (
+              <li key={r.id}>
+                <span className="dot" style={{ background: colors[r.courseCode] || "#667" }} />
+                <button className="link" onClick={() => onOpen(r.id)}>{labelOf(r)}</button>
+                <span className="muted">{whenOf(r)}{r.room ? " · " + r.room : ""}{r.name ? " · " + r.name : ""}</span>
+                {r.isNew ? <span className="pill amber">New</span> : isChanged(r) ? <span className="pill amber">Changed</span> : null}
+                <Msgs list={(issues.get(r.id) || []).filter((m) => m.level === "err")} />
+                <span className="spacer" />
+                <button className="btn small" onClick={() => onGoLive([r.id], "")}>Go live</button>
+              </li>))}
+          </ul>
+        </section>))}
+    </div>
+  );
+}
+
+/* =====================================================================
    Changes tab
 ===================================================================== */
-function ChangesView({ rows, autoOn, setAutoOn, onOpen, onExportAdd, onExportProof, canSave, issues, term, dept }) {
-  const added = rows.filter((r) => r.isNew && r.status !== "C");
+function ChangesView({ rows, autoOn, setAutoOn, onOpen, onExportAdd, onExportProof, canSave, issues, term, dept, addFilter, setAddFilter, releases }) {
+  const addedAll = rows.filter((r) => r.isNew && r.status !== "C");
+  const added = addedAll.filter((r) => addMatch(r, addFilter));
   const changed = rows.filter((r) => !r.isNew && isChanged(r));
   const bad = [...issues.entries()].filter(([id, l]) => l.some((m) => m.level === "err") && rows.find((r) => r.id === id && (r.isNew || isChanged(r)))).length;
   return (
@@ -150,9 +213,19 @@ function ChangesView({ rows, autoOn, setAutoOn, onOpen, onExportAdd, onExportPro
         <section className="card">
           <header><h3>Additions proof</h3><span className="count">{added.length}</span></header>
           <p className="sub">New sections on the Registrar’s “Add Only” worksheet · {term || "no term"} · {dept || "no department"}</p>
+          {addedAll.some((r) => r.status === "S") ? (
+            <label className="field inlinefield"><span className="flabel">Include in this worksheet</span>
+              <select className="cell" value={addFilter} onChange={(e) => setAddFilter(e.target.value)}>
+                <option value="all">Everything ({addedAll.length})</option>
+                <option value="live">Live sections only ({addedAll.filter((r) => r.status !== "S").length})</option>
+                <option value="standby">All standby ({addedAll.filter((r) => r.status === "S").length})</option>
+                {releases.map((l) => <option key={l} value={"rel:" + l}>Standby: {l || "not assigned"} ({addedAll.filter((r) => r.status === "S" && releaseOf(r) === l).length})</option>)}
+              </select>
+            </label>) : null}
           {added.length ? <ul className="clist">{added.map((r) => (
             <li key={r.id}><button className="link" onClick={() => onOpen(r.id)}>{labelOf(r)}</button>
               <span className="muted">{whenOf(r)}{r.room ? " · " + r.room : ""}{r.name ? " · " + r.name : ""}</span>
+              {r.status === "S" ? <span className="pill amber">Standby{releaseOf(r) ? " · " + releaseOf(r) : ""}</span> : null}
               <Msgs list={(issues.get(r.id) || []).filter((m) => m.kind === "crhr" || m.level === "err")} /></li>))}</ul>
             : <div className="empty small">No added sections yet. Use “Add section”, or click an empty slot on the calendar.</div>}
           <footer><button className="btn primary" disabled={!canSave || !added.length} onClick={onExportAdd}>Export Additions (.xlsx)</button></footer>
