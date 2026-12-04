@@ -101,9 +101,14 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
 /* =====================================================================
    Sections grid
 ===================================================================== */
-function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRevert, onDelete, selected, memory }) {
-  const sorted = useMemo(() => rows.slice().sort((a, b) => a.courseCode.localeCompare(b.courseCode) || a.section.localeCompare(b.section)), [rows]);
-  if (!sorted.length) return <div className="empty">No sections match these filters.</div>;
+function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, removeTitle, onRevert, selected, flash, showExport, autoOn, emptyText, addLabel }) {
+  const sorted = useMemo(() => rows.slice().sort((a, b) => (a.courseCode ? 0 : 1) - (b.courseCode ? 0 : 1) || a.courseCode.localeCompare(b.courseCode) || a.section.localeCompare(b.section)), [rows]);
+  const flashRef = useRef(null);
+  useEffect(() => { if (flash && flashRef.current) flashRef.current.scrollIntoView({ block: "center", behavior: "smooth" }); }, [flash]);
+  if (!sorted.length) return (
+    <div className="empty">{emptyText || "No sections match these filters."}
+      {onAddRow ? <div style={{ marginTop: 10 }}><button className="btn small" onClick={() => onAddRow(null)}>+ {addLabel || "Add row"}</button></div> : null}
+    </div>);
   return (
     <div className="gridwrap">
       <table className="sg">
@@ -117,7 +122,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
             const cls = (k) => (ch.has(k) ? "chg" : "");
             return (
               <React.Fragment key={r.id}>
-                <tr className={(r.status === "C" ? "cx " : "") + (worst(iss) ? "has-" + worst(iss) + " " : "") + (selected === r.id ? "sel" : "")}>
+                <tr ref={flash === r.id ? flashRef : null} className={(flash === r.id ? "flash " : "") + (r.status === "C" ? "cx " : "") + (worst(iss) ? "has-" + worst(iss) + " " : "") + (selected === r.id ? "sel" : "")}>
                   <td><select className={"cell sel-s " + cls("status")} value={r.status} onChange={(e) => onPatch(r.id, { status: e.target.value })} aria-label="Status">{STATUSES.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}</select></td>
                   <td className="cc"><span className="dot" style={{ background: colors[r.courseCode] || "#667" }} />
                     {r.isNew ? <Combo kind="courses" upper value={r.courseCode} onCommit={(v) => onPatch(r.id, { courseCode: normCourse(v) })} width={92} /> : <button className="link" onClick={() => onOpen(r.id)}>{r.courseCode}</button>}</td>
@@ -135,18 +140,22 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onDup, onCancel, onRe
                   <td><CommitInput value={r.note} width={130} placeholder={isChanged(r) ? "add a note" : ""} onCommit={(v) => onPatch(r.id, { note: v })} /></td>
                   <td className="acts">
                     <button className="icon" title="Edit details" aria-label="Edit details" onClick={() => onOpen(r.id)}>✎</button>
-                    <button className="icon" title="Duplicate as a new section" aria-label="Duplicate" onClick={() => onDup(r.id)}>⧉</button>
-                    {r.isNew ? <button className="icon" title="Delete" aria-label="Delete" onClick={() => onDelete(r.id)}>🗑</button>
-                      : isChanged(r) ? <button className="icon" title="Revert to proof" aria-label="Revert" onClick={() => onRevert(r.id)}>↺</button>
-                      : r.status !== "C" ? <button className="icon" title="Cancel section" aria-label="Cancel section" onClick={() => onCancel(r.id)}>⊘</button> : null}
+                    {onAddRow ? <button className="icon plus" title="Add a row below, copied from this one" aria-label="Add row below" onClick={() => onAddRow(r.id)}>+</button> : null}
+                    {!r.isNew && isChanged(r) && onRevert ? <button className="icon" title="Revert to proof" aria-label="Revert" onClick={() => onRevert(r.id)}>↺</button> : null}
+                    {onRemove && !(!r.isNew && r.status === "C" && removeTitle(r).startsWith("Cancel")) ? <button className="icon x" title={removeTitle(r)} aria-label={removeTitle(r)} onClick={() => onRemove(r)}>✕</button> : null}
                   </td>
                 </tr>
-                {iss ? <tr className="msgrow"><td colSpan={15}><Msgs list={iss} /></td></tr> : null}
+                {iss || (showExport && exportComment(r, autoOn)) ? (
+                  <tr className="msgrow"><td colSpan={15}>
+                    {showExport && exportComment(r, autoOn) ? <div className="exp"><b>Comment on export</b> {exportComment(r, autoOn)}</div> : null}
+                    <Msgs list={iss} />
+                  </td></tr>) : null}
               </React.Fragment>
             );
           })}
         </tbody>
       </table>
+      {onAddRow ? <div className="gridfoot"><button className="btn small" onClick={() => onAddRow(null)}>+ {addLabel || "Add row"}</button></div> : null}
     </div>
   );
 }
@@ -257,14 +266,15 @@ function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive
 /* =====================================================================
    Changes tab
 ===================================================================== */
-function ChangesView({ rows, autoOn, setAutoOn, onOpen, onExportAdd, onExportProof, canSave, issues, term, dept, addFilter, setAddFilter, releases }) {
+function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNew, onRemoveAdded, onRevert, onClearAdded, onClearChanges, onExportAdd, onExportProof, canSave, issues, term, dept, addFilter, setAddFilter, releases, flash }) {
   const addedAll = rows.filter((r) => r.isNew && r.status !== "C");
-  const added = addedAll.filter((r) => addMatch(r, addFilter));
+  const addedRows = rows.filter((r) => r.isNew && addMatch(r, addFilter));
+  const added = addedRows.filter((r) => r.status !== "C");
   const changed = rows.filter((r) => !r.isNew && isChanged(r));
   const bad = [...issues.entries()].filter(([id, l]) => l.some((m) => m.level === "err") && rows.find((r) => r.id === id && (r.isNew || isChanged(r)))).length;
   return (
     <div className="changes">
-      <div className="cards">
+      <div className="cardstack">
         <section className="card">
           <header><h3>Additions proof</h3><span className="count">{added.length}</span></header>
           <p className="sub">New sections on the Registrar’s “Add Only” worksheet · {term || "no term"} · {dept || "no department"}</p>
@@ -277,24 +287,17 @@ function ChangesView({ rows, autoOn, setAutoOn, onOpen, onExportAdd, onExportPro
                 {releases.map((l) => <option key={l} value={"rel:" + l}>Standby: {l || "not assigned"} ({addedAll.filter((r) => r.status === "S" && releaseOf(r) === l).length})</option>)}
               </select>
             </label>) : null}
-          {added.length ? <ul className="clist">{added.map((r) => (
-            <li key={r.id}><button className="link" onClick={() => onOpen(r.id)}>{labelOf(r)}</button>
-              <span className="muted">{whenOf(r)}{r.room ? " · " + r.room : ""}{r.name ? " · " + r.name : ""}</span>
-              {r.status === "S" ? <span className="pill amber">Standby{releaseOf(r) ? " · " + releaseOf(r) : ""}</span> : null}
-              <Msgs list={(issues.get(r.id) || []).filter((m) => m.kind === "crhr" || m.level === "err")} /></li>))}</ul>
-            : <div className="empty small">No added sections yet. Use “Add section”, or click an empty slot on the calendar.</div>}
-          <footer><button className="btn primary" disabled={!canSave || !added.length} onClick={onExportAdd}>Export Additions (.xlsx)</button></footer>
+          <GridView rows={addedRows} issues={issues} colors={colors} onPatch={onPatch} onOpen={onOpen} onRemove={(r) => onRemoveAdded(r.id)} removeTitle={() => "Remove this section"}
+            flash={flash} emptyText="No added sections yet." addLabel="Add section" onAddRow={onAddNew} />
+          <footer className="cfoot"><button className="btn primary" disabled={!canSave || !added.length} onClick={onExportAdd}>Export Additions (.xlsx)</button><button className="btn" disabled={!addedRows.length} onClick={onClearAdded}>Clear all</button></footer>
         </section>
         <section className="card">
           <header><h3>Annotated proof</h3><span className="count">{changed.length}</span></header>
           <p className="sub">The Registrar’s original workbook with changed cells highlighted and a comment on each row.</p>
           <label className="toggle"><input type="checkbox" checked={autoOn} onChange={(e) => setAutoOn(e.target.checked)} /> Write an automatic change note in Comments</label>
-          {changed.length ? <ul className="clist">{changed.map((r) => (
-            <li key={r.id}><button className="link" onClick={() => onOpen(r.id)}>{labelOf(r)}</button>
-              <span className={"pill " + (r.status === "C" ? "red" : "amber")}>{r.status === "C" ? "Cancel" : "Change"}</span>
-              <span className="muted">{exportComment(r, autoOn)}</span></li>))}</ul>
-            : <div className="empty small">No changes to the proof yet.</div>}
-          <footer><button className="btn primary" disabled={!canSave} onClick={onExportProof}>Export annotated proof (.xlsx)</button></footer>
+          <GridView rows={changed} issues={issues} colors={colors} onPatch={onPatch} onOpen={onOpen} onRemove={(r) => onRevert(r.id)} removeTitle={() => "Undo this change (restore the proof’s values)"}
+            showExport autoOn={autoOn} emptyText="No changes to the proof yet. Move or edit a section, or set one to Cancel." />
+          <footer className="cfoot"><button className="btn primary" disabled={!canSave} onClick={onExportProof}>Export annotated proof (.xlsx)</button><button className="btn" disabled={!changed.length} onClick={onClearChanges}>Clear all</button></footer>
         </section>
       </div>
       {bad ? <p className="hint warn">{bad} changed or added section{bad > 1 ? "s have" : " has"} errors. They still export, but review the Issues list first.</p> : null}

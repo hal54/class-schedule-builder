@@ -148,3 +148,11 @@ textarea.cell{width:100%;resize:vertical}
 .frule .cell{min-width:120px}.frule .combo{min-width:180px}.rv-none{font-size:12px}
 .ffoot{display:flex;gap:8px}.fempty{font-size:13px}
 .fchips{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;font-size:12px}
+.cardstack{display:flex;flex-direction:column;gap:12px}
+.cfoot{display:flex;gap:8px;flex-wrap:wrap}
+.card .gridwrap{max-height:420px;margin-top:8px}
+.gridfoot{padding:8px 10px;border-top:1px solid var(--line);position:sticky;left:0}
+.icon.plus{font-weight:700;font-size:16px;line-height:1}.icon.x:hover{background:var(--err-soft);color:var(--err)}
+.sg tr.flash td{animation:flash 2.4s ease-out}@keyframes flash{from{background:var(--accent-soft)}to{background:transparent}}
+.exp{font-size:12px;color:var(--muted);padding:2px 0}.exp b{color:var(--fg);margin-right:6px}
+@media (prefers-reduced-motion:reduce){.sg tr.flash td{animation:none}}

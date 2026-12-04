@@ -35,6 +35,7 @@ function App() {
   const [addFilter, setAddFilter] = useState("all");
   const [filter, setFilter] = useState({ mode: "and", rules: [] });
   const [filterOpen, setFilterOpen] = useState(false);
+  const [flash, setFlash] = useState(null);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -168,6 +169,23 @@ function App() {
     const txt = `Please change these Standby sections to Active${label ? " (" + label + ")" : ""}:\n` + list.map((r) => `- ${labelOf(r)}  ${whenOf(r)}${r.room ? "  " + r.room : ""}`).join("\n");
     try { await navigator.clipboard.writeText(txt); say("Note copied"); }
     catch (e) { setModal({ title: "Note for the Registrar", body: txt, ok: "Close", pre: true }); }
+  };
+  const addRow = (afterId) => {
+    const base = rows.find((x) => x.id === afterId);
+    const mem = base ? memory[base.courseCode] : null;
+    const r = blankRow({ courseCode: base ? base.courseCode : "", mode: base ? base.mode : "P", attr: base ? base.attr : "", name: base ? base.name : "", status: base && base.status === "S" ? "S" : "A", release: base && base.status === "S" ? base.release || "" : "", cr: mem ? mem.cr : "", hr: mem ? mem.hr : "" });
+    setRows((rs) => [...rs, r]); setFlash(r.id); setTimeout(() => setFlash(null), 2500);
+  };
+  const removeRow = (r) => (r.isNew ? del(r.id) : cancelRow(r.id));
+  const clearAdded = () => {
+    const list = rows.filter((r) => r.isNew && addMatch(r, addFilter));
+    setModal({ title: `Clear ${list.length} added section${list.length === 1 ? "" : "s"}?`, body: "They are removed from the calendar and from the Additions worksheet. You can undo this right after.", ok: "Clear all", cancel: "Keep",
+      onOk: () => { const ids = new Set(list.map((r) => r.id)); setRows((rs) => rs.filter((r) => !ids.has(r.id))); setOpenId(null); say(`${ids.size} added section${ids.size === 1 ? "" : "s"} cleared`, true); } });
+  };
+  const clearChanges = () => {
+    const list = rows.filter((r) => !r.isNew && isChanged(r));
+    setModal({ title: `Restore ${list.length} section${list.length === 1 ? "" : "s"} to the proof?`, body: "Every change, cancellation and note on proof sections is undone. Added sections are not affected. You can undo this right after.", ok: "Clear all", cancel: "Keep",
+      onOk: () => { setRows((rs) => rs.map((r) => (!r.isNew && isChanged(r) ? revertRow(r) : r))); say(`${list.length} section${list.length === 1 ? "" : "s"} restored`, true); } });
   };
   const cancelRow = (id) => { const r = rows.find((x) => x.id === id); patch(id, { status: "C" }); say(`${labelOf(r)} marked Cancel`, true); };
   const revert = (id) => { setRows((rs) => rs.map((r) => (r.id === id ? revertRow(r) : r))); say("Reverted to the proof", true); };
@@ -339,11 +357,11 @@ function App() {
             <CalendarView rows={visible} issues={issues} colors={colors} onOpen={openRow} onMove={move}
               onCreate={(d, m) => newDraft({ days: d, start: m, end: m + 75, mode: "P" })} focusDay={focusDay} setFocusDay={setFocusDay} />
           ) : tab === "sections" ? (
-            <GridView rows={visible} issues={issues} colors={colors} onPatch={patch} onOpen={openRow} onDup={dup} onCancel={cancelRow} onRevert={revert} onDelete={del} selected={openId} memory={memory} />
+            <GridView rows={visible} issues={issues} colors={colors} onPatch={patch} onOpen={openRow} onAddRow={addRow} onRemove={removeRow} removeTitle={(r) => (r.isNew ? "Remove this section" : "Cancel this section (Status C)")} onRevert={revert} selected={openId} flash={flash} addLabel="Add row" />
           ) : tab === "standby" ? (
             <StandbyView rows={standbyRows} issues={issues} colors={colors} onOpen={openRow} onPatch={patch} onRename={renameRelease} onGoLive={goLive} onCopy={copyNote} onAdd={() => newDraft({ status: "S", mode: "P" })} />
           ) : (
-            <ChangesView rows={rows} autoOn={autoOn} setAutoOn={setAutoOn} onOpen={openRow} onExportAdd={exportAdd} onExportProof={exportProof}
+            <ChangesView rows={rows} colors={colors} onPatch={patch} onAddNew={() => newDraft({ mode: "P" })} onRemoveAdded={del} onRevert={revert} onClearAdded={clearAdded} onClearChanges={clearChanges} flash={flash} autoOn={autoOn} setAutoOn={setAutoOn} onOpen={openRow} onExportAdd={exportAdd} onExportProof={exportProof}
               canSave={canSave && (tab === "changes")} issues={issues} term={term} dept={dept} addFilter={addFilter} setAddFilter={setAddFilter} releases={releases} />
           )}
           {tab === "changes" && dl === null ? <p className="hint warn">File saving is not available in this view. Open the page in a browser to export.</p> : null}
