@@ -24,6 +24,8 @@ Made for the Media Arts and Technology Department at BMCC (CUNY) and shared for 
    - **Additions worksheet:** new sections on the Registrar's "Add Only" template, with Term and Department filled in. Choose everything, live sections only, or one standby wave per worksheet.
    - **Annotated proof:** your original workbook with its formatting intact, changed cells highlighted, an automatic change note plus your own note in Comments, cancelled sections marked Status C, and a **Change Log** sheet listing every change and addition.
 
+Every calendar block shows its instructor and room, and any empty field reads “TBD”. In Settings you can also have exports write “TBD” into empty instructor, room and day/time cells (off by default, so blank cells stay blank).
+
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit.
 
 ## Privacy

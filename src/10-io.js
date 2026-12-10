@@ -98,7 +98,7 @@ const dayTimeText = (r) => {
 };
 const toBuffer = (b) => (b instanceof ArrayBuffer ? b : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 
-async function buildAdditions(tplBuf, rows, term, dept) {
+async function buildAdditions(tplBuf, rows, term, dept, tbd) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(tplBuf.slice(0));
   const ws = wb.worksheets[0];
@@ -116,7 +116,8 @@ async function buildAdditions(tplBuf, rows, term, dept) {
         dst.style = JSON.parse(JSON.stringify(src.style || {}));
       }
     }
-    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, r.name, String(r.cr || ""), String(r.hr || ""), dayTimeText(r), r.room, r.attr];
+    const T = (v) => (tbd && !String(v || "").trim() ? "TBD" : v);
+    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, T(r.name), String(r.cr || ""), String(r.hr || ""), r.mode === "OA" ? dayTimeText(r) : T(dayTimeText(r)), T(r.room), r.attr];
     vals.forEach((v, c) => { ws.getRow(n).getCell(c + 1).value = v; });
   });
   return toBuffer(await wb.xlsx.writeBuffer());
@@ -134,7 +135,7 @@ function paint(c, fill, isTime) {
   c.style = st;
 }
 
-async function buildAnnotated(origBuf, rows, autoOn, term) {
+async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(origBuf.slice(0));
   const ws = wb.worksheets[0];
@@ -160,7 +161,7 @@ async function buildAnnotated(origBuf, rows, autoOn, term) {
     ch.forEach((k) => {
       if (k === "start" || k === "end") put(k, r[k] == null ? null : r[k] / 1440, true);
       else if (k === "status") put("status", r.status);
-      else put(k, r[k] === "" ? null : r[k]);
+      else put(k, r[k] === "" ? (tbd && (k === "name" || k === "room") ? "TBD" : null) : r[k]);
     });
     const cm = exportComment(r, autoOn);
     if (cm !== r.origComments) {

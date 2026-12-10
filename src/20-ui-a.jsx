@@ -62,7 +62,7 @@ function Combo({ kind, value, onCommit, onChange, placeholder, className, width,
   const commit = (x) => { const n = norm(x); setV(n); setOpen(false); if (n !== base.current) { base.current = n; onCommit(n); } };
   return (
     <span className="combo" style={width ? { width } : null}>
-      <input ref={ref} className={"cell " + (className || "")} value={v} placeholder={placeholder} title={title} autoComplete="off" role="combobox" aria-expanded={open} aria-autocomplete="list"
+      <input ref={ref} className={"cell " + (className || "")} value={v} placeholder={placeholder ?? (kind === "courses" ? "" : "TBD")} title={title} autoComplete="off" role="combobox" aria-expanded={open} aria-autocomplete="list"
         onFocus={openList} onClick={() => !open && openList()}
         onChange={(e) => { const x = norm(e.target.value); setV(x); setTyped(true); setOpen(true); setHi(-1); onChange && onChange(x); }}
         onBlur={() => commit(v)}
@@ -102,8 +102,13 @@ function TagEditor({ values, onChange, placeholder, suggestions }) {
 }
 
 function TimeInput({ value, onCommit, label, cls }) {
-  return <input type="time" className={"cell time " + (cls || "")} aria-label={label} step={300} value={toInput(value)}
-    onChange={(e) => onCommit(fromInput(e.target.value))} />;
+  return (
+    <span className={"timewrap" + (value == null ? " isnull" : "")}>
+      <input type="time" className={"cell time " + (cls || "")} aria-label={label} step={300} value={toInput(value)}
+        onChange={(e) => onCommit(fromInput(e.target.value))} />
+      {value == null ? <span className="tbd-over" aria-hidden>TBD</span> : null}
+    </span>
+  );
 }
 function Seg({ value, options, onChange, small }) {
   return (
@@ -230,24 +235,24 @@ function Drawer({ row, rows, isNewDraft, memory, attrList, onSave, onClose, onDe
           <div className="grid3">
             <Field label="Start"><TimeInput value={d.start} onCommit={setStart} label="Start" /></Field>
             <Field label="End"><TimeInput value={d.end} onCommit={(m) => upd({ end: m })} label="End" /></Field>
-            <Field label="Length"><div className="len">{duration > 0 ? durLabel(duration) : "—"}</div></Field>
+            <Field label="Length"><div className="len">{duration > 0 ? durLabel(duration) : "TBD"}</div></Field>
           </div>
           <div className="chips tight"><span className="flabel inl">Length</span>{DURATIONS.map((m) => <button key={m} type="button" className={"mini" + (duration === m ? " on" : "")} disabled={d.start == null} onClick={() => upd({ end: d.start + m })}>{durLabel(m)}</button>)}</div>
         </>) : <div className="note-line">Online asynchronous: no meeting days or times.</div>}
         <Field label="Room">
-          <Combo kind="rooms" value={d.room} placeholder="Pick or type a room" onChange={(x) => upd({ room: x })} onCommit={(x) => upd({ room: normRoom(x) })} />
+          <Combo kind="rooms" value={d.room} placeholder="TBD" onChange={(x) => upd({ room: x })} onCommit={(x) => upd({ room: normRoom(x) })} />
         </Field>
         {rooms ? (
           <div className="chips tight"><span className="flabel inl">Free then</span>
             {rooms.length ? rooms.slice(0, 14).map((x) => <button key={x} type="button" className={"mini" + (d.room === x ? " on" : "")} onClick={() => upd({ room: x })}>{x}</button>) : <span className="fhint">No known room is free at this time</span>}
           </div>) : null}
-        <Field label="Instructor"><Combo kind="instructors" value={d.name} placeholder="Last, First (blank for TBA)" onChange={(x) => upd({ name: x })} onCommit={(x) => upd({ name: x.trim() })} /></Field>
+        <Field label="Instructor"><Combo kind="instructors" value={d.name} placeholder="TBD" onChange={(x) => upd({ name: x })} onCommit={(x) => upd({ name: x.trim() })} /></Field>
         <div>
           <div className="flabel">Course attribute</div>
           <div className="chips">{allAttrs.map((a) => <Chip key={a} on={attrSet.has(a)} onClick={() => toggleAttr(a)}>{a}</Chip>)}</div>
         </div>
         <Field label="Combined with" hint={partners.length ? `Shares time and room with ${partners.map(labelOf).join(", ")}` : "Use the same tag on sections that meet together"}>
-          <Combo kind="combined" value={d.combined} placeholder="Tag shared by sections that meet together" onChange={(x) => upd({ combined: x.trim() })} onCommit={(x) => upd({ combined: x.trim() })} />
+          <Combo kind="combined" value={d.combined} placeholder="TBD" onChange={(x) => upd({ combined: x.trim() })} onCommit={(x) => upd({ combined: x.trim() })} />
         </Field>
         {d.isNew ? (
           <div className="grid2">

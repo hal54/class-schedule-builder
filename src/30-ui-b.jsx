@@ -1,7 +1,7 @@
 /* =====================================================================
    Calendar
 ===================================================================== */
-const HOUR_H = 46, CAL_START = 8 * 60, CAL_END = 22 * 60;
+const HOUR_H = 58, CAL_START = 8 * 60, CAL_END = 22 * 60;
 const CAL_DAYS = ["M", "Tu", "W", "Th", "F", "Sa"];
 const snap = (m, s = 5) => Math.round(m / s) * s;
 
@@ -65,7 +65,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
                     <button key={r.id + d} type="button" draggable
                       className={"blk" + (r.status === "C" ? " cx" : "") + (lv ? " " + lv : "") + (r.status === "S" ? " sb" : "")}
                       style={{ top: ((start - CAL_START) / 60) * HOUR_H, height: Math.max(20, ((end - start) / 60) * HOUR_H - 2), left: `calc(${lane * w}% + 2px)`, width: `calc(${w}% - 4px)`, "--c": colors[r.courseCode] || "#667" }}
-                      title={`${labelOf(r)}\n${whenOf(r)}\n${r.room || "No room"}${r.name ? "\n" + r.name : ""}`}
+                      title={`${labelOf(r)}\n${whenOf(r)}\nInstructor: ${r.name || "TBD"}\nRoom: ${r.room || "TBD"}`}
                       onDragStart={(e) => {
                         const top = e.currentTarget.getBoundingClientRect().top;
                         drag.current = { id: r.id, from: d, start: r.start, end: r.end, grab: ((e.clientY - top) / HOUR_H) * 60 };
@@ -76,7 +76,8 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
                       onClick={(e) => { e.stopPropagation(); if (!justDragged.current) onOpen(r.id); }}>
                       <span className="b1">{r.courseCode}<i>-{r.section}</i></span>
                       <span className="b2">{fmt12(r.start).replace(" ", "")}–{fmt12(r.end).replace(" ", "")}</span>
-                      {end - start >= 70 ? <span className="b3">{r.room}{r.name ? " · " + r.name.split(",")[0] : ""}</span> : null}
+                      {((end - start) / 60) * HOUR_H >= 46 ? <span className={"b3" + (r.name ? "" : " tbd")}>{r.name || "TBD"}</span> : null}
+                      {((end - start) / 60) * HOUR_H >= 62 ? <span className={"b4" + (r.room ? "" : " tbd")}>{r.room || "TBD"}</span> : null}
                       {r.status === "S" ? <em className="tag sbt">STANDBY</em> : r.isNew ? <em className="tag new">NEW</em> : isChanged(r) ? <em className="tag mod">EDITED</em> : null}
                     </button>
                   );
@@ -125,18 +126,18 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, r
                 <tr ref={flash === r.id ? flashRef : null} className={(flash === r.id ? "flash " : "") + (r.status === "C" ? "cx " : "") + (worst(iss) ? "has-" + worst(iss) + " " : "") + (selected === r.id ? "sel" : "")}>
                   <td><select className={"cell sel-s " + cls("status")} value={r.status} onChange={(e) => onPatch(r.id, { status: e.target.value })} aria-label="Status">{STATUSES.map((s) => <option key={s.code} value={s.code}>{s.code}</option>)}</select></td>
                   <td className="cc"><span className="dot" style={{ background: colors[r.courseCode] || "#667" }} />
-                    {r.isNew ? <Combo kind="courses" upper value={r.courseCode} onCommit={(v) => onPatch(r.id, { courseCode: normCourse(v) })} width={92} /> : <button className="link" onClick={() => onOpen(r.id)}>{r.courseCode}</button>}</td>
-                  <td>{r.isNew ? <CommitInput value={r.section} onCommit={(v) => onPatch(r.id, { section: v.trim() })} width={56} /> : <span className="mono">{r.section}</span>}</td>
-                  <td><CommitInput className={cls("days")} value={r.days} width={62} title="e.g. TuTh, MW, F" onCommit={(v) => { const p = parseDays(v); if (p.ok) onPatch(r.id, { days: p.days }); }} /></td>
+                    {r.isNew ? <Combo kind="courses" upper placeholder="Course" value={r.courseCode} onCommit={(v) => onPatch(r.id, { courseCode: normCourse(v) })} width={92} /> : <button className="link" onClick={() => onOpen(r.id)}>{r.courseCode}</button>}</td>
+                  <td>{r.isNew ? <CommitInput value={r.section} placeholder="Sec" onCommit={(v) => onPatch(r.id, { section: v.trim() })} width={56} /> : <span className="mono">{r.section}</span>}</td>
+                  <td><CommitInput className={cls("days")} value={r.days} placeholder="TBD" width={62} title="e.g. TuTh, MW, F" onCommit={(v) => { const p = parseDays(v); if (p.ok) onPatch(r.id, { days: p.days }); }} /></td>
                   <td><TimeInput cls={cls("start")} value={r.start} label="Start" onCommit={(m) => onPatch(r.id, { start: m, ...(m != null && r.end != null && r.end <= m ? { end: m + 75 } : {}) })} /></td>
                   <td><TimeInput cls={cls("end")} value={r.end} label="End" onCommit={(m) => onPatch(r.id, { end: m })} /></td>
                   <td><Combo kind="rooms" className={cls("room")} value={r.room} width={104} onCommit={(v) => onPatch(r.id, { room: normRoom(v) })} /></td>
                   <td><select className={"cell " + cls("mode")} value={r.mode} onChange={(e) => onPatch(r.id, { mode: e.target.value })} aria-label="Mode">{MODES.map((m) => <option key={m.code}>{m.code}</option>)}</select></td>
-                  <td><CommitInput className={cls("attr")} value={r.attr} width={96} upper onCommit={(v) => onPatch(r.id, { attr: normAttr(v) })} /></td>
+                  <td><CommitInput className={cls("attr")} value={r.attr} placeholder="TBD" width={96} upper onCommit={(v) => onPatch(r.id, { attr: normAttr(v) })} /></td>
                   <td><Combo kind="instructors" className={cls("name")} value={r.name} width={140} onCommit={(v) => onPatch(r.id, { name: v.trim() })} /></td>
                   <td><Combo kind="combined" className={cls("combined")} value={r.combined} width={120} onCommit={(v) => onPatch(r.id, { combined: v.trim() })} /></td>
                   <td>{r.status === "S" ? <Combo kind="releases" value={r.release || ""} width={100} placeholder="Wave" onCommit={(v) => onPatch(r.id, { release: v.trim() })} /> : <span className="muted">—</span>}</td>
-                  <td>{r.isNew ? <span className="crhr"><CommitInput value={r.cr} width={34} onCommit={(v) => onPatch(r.id, { cr: v.trim() })} /><CommitInput value={r.hr} width={34} onCommit={(v) => onPatch(r.id, { hr: v.trim() })} /></span> : <span className="muted">—</span>}</td>
+                  <td>{r.isNew ? <span className="crhr"><CommitInput value={r.cr} placeholder="TBD" width={44} onCommit={(v) => onPatch(r.id, { cr: v.trim() })} /><CommitInput value={r.hr} placeholder="TBD" width={44} onCommit={(v) => onPatch(r.id, { hr: v.trim() })} /></span> : <span className="muted">—</span>}</td>
                   <td><CommitInput value={r.note} width={130} placeholder={isChanged(r) ? "add a note" : ""} onCommit={(v) => onPatch(r.id, { note: v })} /></td>
                   <td className="acts">
                     <button className="icon" title="Edit details" aria-label="Edit details" onClick={() => onOpen(r.id)}>✎</button>

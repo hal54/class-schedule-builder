@@ -249,12 +249,12 @@ function App() {
   };
   const exportAdd = async () => {
     try { const sfx = addFilter === "all" ? "" : "_" + fileSafe(addFilter === "live" ? "Live" : addFilter === "standby" ? "Standby" : "Standby_" + (addFilter.slice(4) || "unassigned"));
-      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept)); }
+      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept, settings.tbdExport)); }
     catch (e) { say("Export failed: " + e.message); }
   };
   const exportProof = async () => {
     try {
-      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term);
+      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term, settings.tbdExport);
       const base = (proofName || "Proof.xlsx").replace(/\.xlsx$/i, "");
       await save(`${base}_annotated.xlsx`, buf);
     } catch (e) { say("Export failed: " + e.message); }
@@ -392,6 +392,7 @@ function App() {
             <div><div className="flabel">Your program acronyms</div>
               <TagEditor values={settings.programs} onChange={(v) => setSettings((s) => ({ ...s, programs: v }))} placeholder="Type an acronym, press Enter" suggestions={Object.keys(allProgs).sort()} />
               <div className="fhint">These are shown by default and listed first. Other programs in the proof stay available as filters.</div></div>
+            <label className="toggle tbdset"><input type="checkbox" checked={!!settings.tbdExport} onChange={(e) => setSettings((s) => ({ ...s, tbdExport: e.target.checked }))} /> Write “TBD” in empty instructor, room and day/time cells when exporting</label>
             <div><div className="flabel">Course attributes</div>
               <TagEditor values={settings.attrs} onChange={(v) => setSettings((s) => ({ ...s, attrs: v }))} placeholder="Add an attribute, e.g. ZTC" />
               <div className="fhint">Offered as chips when editing a section. Attributes already in the proof are always included.</div></div>

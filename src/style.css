@@ -165,3 +165,11 @@ textarea.cell{width:100%;resize:vertical}
 .tour-count{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);font-weight:700}
 .tour-dots{display:flex;gap:4px;margin-bottom:12px}.tour-dots span{width:6px;height:6px;border-radius:50%;background:var(--line)}.tour-dots span.on{background:var(--accent)}
 .tour-actions{display:flex;gap:6px;align-items:center}
+.timewrap{position:relative;display:inline-block}
+.timewrap.isnull input:not(:focus){color:transparent}
+.tbd-over{position:absolute;left:9px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none;font-size:13px}
+.timewrap input:focus + .tbd-over{display:none}
+.cell::placeholder{color:var(--muted);opacity:.75}
+.blk .b3,.blk .b4{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}.blk .b4{opacity:.7}
+.blk .tbd{font-style:italic;opacity:.55}
+.tbdset{margin-top:2px}
