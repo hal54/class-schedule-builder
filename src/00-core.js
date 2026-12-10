@@ -107,6 +107,8 @@ const DAY_CANON = (w) => {
   if (l.startsWith("tu")) return "Tu";
   if (l.startsWith("sa")) return "Sa";
   if (l.startsWith("su")) return "Su";
+  if (l === "r") return "Th";
+  if (l === "t") return "Tu";
   return { m: "M", w: "W", f: "F" }[l[0]];
 };
 const orderDays = (set) => DAYS.filter((d) => set.has(d)).join("");
@@ -115,7 +117,8 @@ const splitDays = (s) => (s || "").match(/Th|Tu|Sa|Su|M|W|F/g) || [];
 function parseDays(str) {
   const s = String(str == null ? "" : str).trim();
   if (!s) return { days: "", ok: true };
-  const re = /(thurs|thur|thu|th|tues|tue|tu|sat|sa|sun|su|mon|m|wed|w|fri|f)[a-z]*[\s,\/&+-]*/iy;
+  /* Whole names or abbreviations, run together or separated: "TuTh", "MWF", "Mon/Wed", "T R". */
+  const re = /(thursday|thurs|thur|thu|th|tuesday|tues|tue|tu|saturday|sat|sa|sunday|sun|su|monday|mon|mo|m|wednesday|wed|we|w|friday|fri|fr|f|r|t)\.?[\s,\/&+-]*/iy;
   const set = new Set();
   let i = 0;
   while (i < s.length) {

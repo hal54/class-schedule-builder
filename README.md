@@ -28,6 +28,18 @@ Every calendar block shows its instructor and room, and any empty field reads �
 
 **Modes and sessions:** besides in person, online sync and online async, there are two hybrid modes (in person + async, in person + sync) and three session lengths (regular, 7-week express, 8-week express). Both lists are editable in Settings, so codes can match your Registrar’s. Hybrid and express details go into the Additions worksheet’s Special Section Description and the annotated proof’s Comments.
 
+## Continue later or on another computer
+
+Your work is saved in the browser you use. To pick it up somewhere else, or to hand the schedule to a colleague:
+
+1. Export both files: the **annotated proof** and the **Additions worksheet** (header Export buttons, or the Changes tab).
+2. On the other computer, open the builder and choose **Import**.
+3. Load the annotated proof in **1 · Proof**, then the Additions worksheet in **2 · Additions worksheet**. Several Additions files can be loaded at once, for example one per standby wave.
+
+Changes, cancellations, notes, standby waves, hybrid and session details, and your department settings come back. The Registrar's original values are restored behind the scenes, so later exports still compare against the original proof.
+
+To make this possible, each export includes a hidden sheet named “Schedule Builder data”. It is safe to leave in the files sent to the Registrar. Annotated proofs exported before this was added can still be imported: their changes are rebuilt from the Change Log sheet, but standby waves are lost.
+
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit.
 
 ## Privacy

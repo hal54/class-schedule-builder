@@ -20,7 +20,7 @@ const txt=async()=>(await page.locator(".tour-pop").innerText()).split("\n").sli
 console.log(await txt());
 await page.screenshot({path:"test/out/tour1.png"});
 const seen=[];
-for(let i=0;i<11;i++){await page.click(".tour-pop .btn.primary");await page.waitForTimeout(250);if(!await page.locator(".tour").count())break;seen.push(await txt());
+for(let i=0;i<14;i++){await page.click(".tour-pop .btn.primary");await page.waitForTimeout(250);if(!await page.locator(".tour").count())break;seen.push(await txt());
  if(i===1||i===4||i===8)await page.screenshot({path:`test/out/tour${i+2}.png`});}
 console.log(seen.join("\n"));
 console.log("tour closed",await page.locator(".tour").count()===0,"| welcome visible",await page.locator(".welcome").count());

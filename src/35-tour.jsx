@@ -4,7 +4,7 @@
 const TOUR_KEY = "sched-tour-seen-v1";
 const TOUR_STEPS = [
   { title: "Welcome to Schedule Builder", body: "Plan a department’s class schedule on a drag-and-drop calendar, then export what the Registrar needs. This tour takes about a minute. Your files never leave your browser.", tab: "calendar" },
-  { sel: '[data-tour="import"]', title: "1 · Import the proof", body: "Start with the Registrar’s pre-printed proof (.xlsx, or a CSV with the same headers). The original file is kept so the annotated export can reuse its formatting." },
+  { sel: '[data-tour="import"]', title: "1 · Import", body: "Start a term with the Registrar’s pre-printed proof (.xlsx, or a CSV with the same headers). To continue earlier work, import the two files you exported instead: the annotated proof first, then the Additions worksheet." },
   { sel: '[data-tour="settings"]', title: "2 · Set up your department", body: "Enter your department name and term, your program acronyms (for example ABC, XYZ) and your course attributes. Your programs are shown by default; other programs in the proof stay available as filters." },
   { sel: '[data-tour="tabs"]', title: "Four ways to work", body: "Calendar for drag and drop, Sections for a spreadsheet-style grid, Standby for sections held back, and Changes to review and export. The numbers show how many sections each one holds.", tab: "calendar" },
   { sel: '[data-tour="viewbar"]', fallback: '[data-tour="tabs"]', title: "Calendar", body: "Drag a block to move it, click it to edit it, or click an empty slot to add a section. Choose a day above the calendar to give it the full width when several programs overlap.", tab: "calendar" },
@@ -12,8 +12,9 @@ const TOUR_STEPS = [
   { sel: '[data-tour="tab-sections"]', title: "Sections grid", body: "Edit any value in place. Press + on a row to add a copy below it. Press ✕ to remove a new section, or to cancel one from the proof (Status C). Problems such as room or instructor conflicts are flagged as you type.", tab: "sections" },
   { sel: '[data-tour="tab-standby"]', title: "Standby sections", body: "Set a section to S to hold its room and time without going live. Group sections into release waves, then press Go live when a wave is ready. “Copy note for Registrar” lists what to activate.", tab: "standby" },
   { sel: '[data-tour="changes"]', fallback: '[data-tour="tab-changes"]', title: "Review and export", body: "Added sections go on the Additions worksheet, and changes to the proof go in an annotated copy of the Registrar’s workbook with highlighted cells and comments. Edit either table here, or Clear all to start over.", tab: "changes" },
+  { sel: '[data-tour="exportbar"]', title: "Save your place", body: "Your work is kept in this browser. To continue on another computer, or hand the schedule to a colleague, export both files here: the Additions worksheet and the annotated proof. Later, choose Import and load the annotated proof (1), then the Additions worksheet (2). Changes, cancellations, notes, standby waves and your settings all come back.", tab: "changes" },
   { sel: '[data-tour="undo"]', title: "Undo anything", body: "Every edit can be undone, and redone, with these buttons or Ctrl+Z and Ctrl+Y. Your work saves automatically in this browser.", tab: "calendar" },
-  { title: "You’re set", body: "Open this tour again any time with How to use. Start with Import proof, or try the sample to look around first." },
+  { title: "You’re set", body: "Open this tour again any time with How to use. Start with Import, or try the sample to look around first." },
 ];
 
 function Tour({ onClose, setTab, hasRows, onSample }) {

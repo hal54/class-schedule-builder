@@ -302,9 +302,61 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
           <footer className="cfoot"><button className="btn primary" disabled={!hasProof} onClick={onExportProof}>Export annotated proof (.xlsx)</button><button className="btn" disabled={!changed.length} onClick={onClearChanges}>Clear all</button>{!hasProof ? <span className="why warn">Import the Registrar’s .xlsx to enable this export.</span> : <span className="why">{changed.length ? `${changed.length} changed section${changed.length === 1 ? "" : "s"} highlighted.` : "No changes yet: the file will match the original."}</span>}</footer>
         </section>
       </div>
-      {lastExport ? <p className="hint ok">Last export: <b>{lastExport.name}</b> {lastExport.how === "saved" ? "saved" : "downloaded"} at {lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Check your browser’s Downloads folder if you don’t see it.</p> : <p className="hint">Exports download as .xlsx files. The annotated proof also works with no changes.</p>}
+      {lastExport ? <p className="hint ok">Last export: <b>{lastExport.name}</b> {lastExport.how === "saved" ? "saved" : "downloaded"} at {lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Check your browser’s Downloads folder if you don’t see it.</p> : <p className="hint">Exports download as .xlsx files. To continue later or on another computer, export both files, then load them with Import: the annotated proof first, then the Additions worksheet.</p>}
       {bad ? <p className="hint warn">{bad} changed or added section{bad > 1 ? "s have" : " has"} errors. They still export, but review the Issues list first.</p> : null}
       <p className="hint">The annotated proof keeps the Registrar’s formatting and adds a “Change Log” sheet that lists every change and addition.</p>
+    </div>
+  );
+}
+
+/* =====================================================================
+   Import dialog: one slot for the proof, one for Additions worksheets
+===================================================================== */
+function ImportSlot({ step, title, body, accept, multiple, button, status, onFiles, tour }) {
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  return (
+    <section className={"islot" + (over ? " over" : "")} data-tour={tour}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = [...(e.dataTransfer.files || [])]; if (f.length) onFiles(multiple ? f : f.slice(0, 1)); }}>
+      <div className="istep">{step}</div>
+      <div className="ibody">
+        <h4>{title}</h4>
+        <p>{body}</p>
+        <div className="irow">
+          <button type="button" className="btn primary small" onClick={() => ref.current && ref.current.click()}>{button}</button>
+          <span className="muted idrop">or drop {multiple ? "files" : "a file"} here</span>
+        </div>
+        {status ? <div className="istatus">{status}</div> : null}
+      </div>
+      <input ref={ref} type="file" accept={accept} multiple={!!multiple} hidden
+        onChange={(e) => { const f = [...(e.target.files || [])]; e.target.value = ""; if (f.length) onFiles(f); }} />
+    </section>
+  );
+}
+function ImportDialog({ onClose, onProof, onAdditions, proofName, nAdded }) {
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return (
+    <div className="scrim" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="modal import" role="dialog" aria-modal="true" aria-label="Import files">
+        <h3>Import files</h3>
+        <ImportSlot step="1" title="Proof" tour="import-proof"
+          body="The Registrar’s pre-printed proof (.xlsx or .csv) to start a term, or the annotated proof you exported to pick up where you left off: your changes, cancellations and notes come back with it."
+          accept=".xlsx,.csv" button="Choose proof…" onFiles={(f) => onProof(f[0])}
+          status={proofName ? <>Loaded: <b>{proofName}</b></> : "No proof loaded yet."} />
+        <ImportSlot step="2" title="Additions worksheet" tour="import-additions" multiple
+          body="The Additions worksheet you exported. Its sections are added to the schedule, and any already here with the same course and section are updated. You can choose several files, for example one per standby wave."
+          accept=".xlsx" button="Choose additions…" onFiles={onAdditions}
+          status={nAdded ? <>{nAdded} added section{nAdded === 1 ? "" : "s"} in the schedule now.</> : "No added sections yet."} />
+        <div className="resume-note">
+          <b>Continuing on another computer?</b> Export both files from the Changes tab first. Then import the annotated proof (1), followed by the Additions worksheet (2).
+        </div>
+        <div className="mactions"><button className="btn" onClick={onClose}>Done</button></div>
+      </div>
     </div>
   );
 }

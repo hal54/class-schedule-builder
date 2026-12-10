@@ -183,6 +183,16 @@ textarea.cell{width:100%;resize:vertical}
 .exportbar{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
 .why{align-self:center;font-size:12px;color:var(--muted)}.why.warn{color:var(--warn)}
 .hint.ok{color:var(--ok)}
+.toast{z-index:80}
+.modal.import{max-width:600px}
+.islot{display:flex;gap:14px;border:1px dashed var(--line);border-radius:12px;padding:14px;margin-bottom:10px;background:var(--surface)}
+.islot.over{border-color:var(--accent);background:var(--accent-soft)}
+.istep{flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-weight:700}
+.ibody{min-width:0;flex:1}.ibody h4{margin:2px 0 4px;font-size:15px}.ibody p{margin:0 0 10px;color:var(--muted);font-size:13px;line-height:1.5}
+.irow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.idrop{font-size:12px}
+.istatus{margin-top:8px;font-size:12px;color:var(--fg)}
+.resume-note{font-size:13px;background:var(--surface2);border-radius:8px;padding:9px 12px;color:var(--muted)}.resume-note b{color:var(--fg)}
+.welcome-resume{background:var(--surface2);border-radius:8px;padding:9px 12px;font-size:13px}.welcome-resume b{color:var(--fg)}
 
 </style>
 <div id="root"></div>
@@ -312,6 +322,8 @@ const DAY_CANON = (w) => {
   if (l.startsWith("tu")) return "Tu";
   if (l.startsWith("sa")) return "Sa";
   if (l.startsWith("su")) return "Su";
+  if (l === "r") return "Th";
+  if (l === "t") return "Tu";
   return { m: "M", w: "W", f: "F" }[l[0]];
 };
 const orderDays = (set) => DAYS.filter((d) => set.has(d)).join("");
@@ -319,7 +331,7 @@ const splitDays = (s) => (s || "").match(/Th|Tu|Sa|Su|M|W|F/g) || [];
 function parseDays(str) {
   const s = String(str == null ? "" : str).trim();
   if (!s) return { days: "", ok: true };
-  const re = /(thurs|thur|thu|th|tues|tue|tu|sat|sa|sun|su|mon|m|wed|w|fri|f)[a-z]*[\s,\/&+-]*/iy;
+  const re = /(thursday|thurs|thur|thu|th|tuesday|tues|tue|tu|saturday|sat|sa|sunday|sun|su|monday|mon|mo|m|wednesday|wed|we|w|friday|fri|fr|f|r|t)\.?[\s,\/&+-]*/iy;
   const set = /* @__PURE__ */ new Set();
   let i = 0;
   while (i < s.length) {
@@ -724,9 +736,9 @@ function rowFromCells(get, srcRow) {
   r.orig = snapshot(r);
   return r;
 }
-async function readProof(buf) {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(buf.slice(0));
+async function readProof(buf, wbLoaded) {
+  const wb = wbLoaded || new ExcelJS.Workbook();
+  if (!wbLoaded) await wb.xlsx.load(buf.slice(0));
   const ws = wb.worksheets[0];
   const h2 = findHeader(ws);
   if (!h2) throw new Error("Could not find the Status / Course / Days columns in the first sheet.");
@@ -736,8 +748,39 @@ async function readProof(buf) {
     const r = rowFromCells((k) => h2.map[k] ? row.getCell(h2.map[k]).value : null, n);
     if (r) rows.push(r);
   }
-  return { rows, sheetName: ws.name };
+  const data = readData(wb);
+  const hasLog = !!wb.getWorksheet(LOG_SHEET);
+  let resumed = 0, how = "";
+  if (data && data.kind === "proof") {
+    const bySrc = new Map(rows.map((r) => [r.src, r]));
+    (data.rows || []).forEach((d) => {
+      const r = bySrc.get(d.src);
+      if (!r) return;
+      r.orig = { ...snapshot(r), ...d.orig };
+      r.origComments = d.origComments || "";
+      r.note = d.note || "";
+      r.release = d.release || "";
+      if (!findHeaderCol(h2, "session")) r.session = d.session || "REG";
+      if (!r.orig.session) r.orig.session = "REG";
+      resumed++;
+    });
+    restoreCells(ws, data.cells || []);
+    how = "data";
+  } else if (hasLog) {
+    resumed = restoreFromLog(wb.getWorksheet(LOG_SHEET), rows, ws, h2);
+    how = "log";
+  }
+  let outBuf = buf;
+  if (data || hasLog) {
+    [LOG_SHEET, DATA_SHEET].forEach((n) => {
+      const w = wb.getWorksheet(n);
+      if (w) wb.removeWorksheet(w.id);
+    });
+    outBuf = toBuffer(await wb.xlsx.writeBuffer());
+  }
+  return { kind: "proof", rows, sheetName: ws.name, buf: outBuf, resumed, how, meta: data ? data.meta : null };
 }
+const findHeaderCol = (h2, k) => h2.map[k];
 function parseCsv(text) {
   const out = [];
   let row = [], cur = "", q = false;
@@ -795,7 +838,7 @@ function specialDesc(r) {
   if ((r.session || "REG") !== "REG") parts.push(sessionLabel(r.session));
   return parts.filter(Boolean).join("; ");
 }
-async function buildAdditions(tplBuf, rows, term, dept, tbd) {
+async function buildAdditions(tplBuf, rows, term, dept, tbd, meta) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(tplBuf.slice(0));
   const ws = wb.worksheets[0];
@@ -819,6 +862,12 @@ async function buildAdditions(tplBuf, rows, term, dept, tbd) {
       ws.getRow(n).getCell(c + 1).value = v;
     });
   });
+  writeData(wb, {
+    v: 1,
+    kind: "additions",
+    meta,
+    rows: list.map((r) => ({ courseCode: r.courseCode, section: r.section, status: r.status, mode: r.mode, session: r.session || "REG", release: r.release || "", combined: r.combined || "", note: r.note || "", name: r.name, room: r.room, days: r.days, start: r.start, end: r.end, attr: r.attr, cr: r.cr, hr: r.hr }))
+  });
   return toBuffer(await wb.xlsx.writeBuffer());
 }
 const YELLOW = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFFF2B3" } };
@@ -830,15 +879,27 @@ function paint(c, fill, isTime) {
   if (isTime) st.numFmt = TIME_FMT;
   c.style = st;
 }
-async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
+async function buildAnnotated(origBuf, rows, autoOn, term, tbd, meta) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(origBuf.slice(0));
+  [LOG_SHEET, DATA_SHEET].forEach((n) => {
+    const w = wb.getWorksheet(n);
+    if (w) wb.removeWorksheet(w.id);
+  });
   const ws = wb.worksheets[0];
   const h2 = findHeader(ws);
   const col = (k) => h2.map[k];
+  const cells = [], seen = /* @__PURE__ */ new Set();
+  const record = (c) => {
+    if (seen.has(c.address)) return;
+    seen.add(c.address);
+    const st = c.style || {};
+    cells.push({ r: +c.row, c: +c.col, v: serial(c.value), fill: st.fill ? JSON.parse(JSON.stringify(st.fill)) : null, numFmt: st.numFmt || null });
+  };
   let commentsCol = col("comments");
   if (!commentsCol) {
     commentsCol = ws.getRow(h2.row).cellCount + 1;
+    record(ws.getRow(h2.row).getCell(commentsCol));
     ws.getRow(h2.row).getCell(commentsCol).value = "Comments";
   }
   let changed = 0;
@@ -850,6 +911,7 @@ async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
     const put = (k, v, isTime) => {
       if (!col(k)) return;
       const c = row.getCell(col(k));
+      record(c);
       c.value = v;
       paint(c, fill, isTime);
     };
@@ -862,6 +924,7 @@ async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
     const cm = exportComment(r, autoOn);
     if (cm !== r.origComments) {
       const c = row.getCell(commentsCol);
+      record(c);
       c.value = cm || null;
       if (ch.length) paint(c, fill);
     }
@@ -877,7 +940,227 @@ async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
     }
   });
   [10, 12, 10, 12, 22, 34, 50].forEach((w, i) => log.getColumn(i + 1).width = w);
+  writeData(wb, {
+    v: 1,
+    kind: "proof",
+    meta,
+    cells,
+    rows: rows.filter((r) => r.src && (isChanged(r) || r.note || r.release)).map((r) => ({ src: r.src, orig: r.orig, origComments: r.origComments || "", note: r.note || "", release: r.release || "", session: r.session || "REG" }))
+  });
   return { buf: toBuffer(await wb.xlsx.writeBuffer()), changed };
+}
+const DATA_SHEET = "Schedule Builder data";
+const LOG_SHEET = "Change Log";
+const MARKS = ["FFFFF2B3", "FFF6D3D0"];
+const serial = (v) => v instanceof Date ? { d: v.toISOString() } : v == null ? null : JSON.parse(JSON.stringify(v));
+const unserial = (v) => v && typeof v === "object" && v.d && Object.keys(v).length === 1 ? new Date(v.d) : v;
+const b64utf8 = (s) => {
+  const b = new TextEncoder().encode(s);
+  let o = "";
+  for (let i = 0; i < b.length; i += 32768) o += String.fromCharCode.apply(null, b.subarray(i, i + 32768));
+  return btoa(o);
+};
+const unb64utf8 = (s) => {
+  const bin = atob(s);
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(u);
+};
+function writeData(wb, obj) {
+  const old = wb.getWorksheet(DATA_SHEET);
+  if (old) wb.removeWorksheet(old.id);
+  const ws = wb.addWorksheet(DATA_SHEET, { state: "hidden" });
+  ws.getCell("A1").value = "Saved by Schedule Builder so this file can be imported again to continue working. Safe to ignore; please do not edit.";
+  const s = b64utf8(JSON.stringify(obj));
+  for (let i = 0, n = 2; i < s.length; i += 3e4, n++) ws.getCell("A" + n).value = s.slice(i, i + 3e4);
+}
+function readData(wb) {
+  const ws = wb.getWorksheet(DATA_SHEET);
+  if (!ws) return null;
+  let s = "";
+  for (let n = 2; n <= ws.rowCount; n++) {
+    const v = ws.getRow(n).getCell(1).value;
+    if (typeof v === "string") s += v;
+  }
+  try {
+    return JSON.parse(unb64utf8(s.replace(/\s+/g, "")));
+  } catch (e) {
+    return null;
+  }
+}
+const isMarked = (c) => {
+  const f = c.fill;
+  return !!(f && f.fgColor && MARKS.includes(String(f.fgColor.argb || "").toUpperCase()));
+};
+function setStyle(c, fill, numFmt) {
+  const st = JSON.parse(JSON.stringify(c.style || {}));
+  if (fill) st.fill = fill;
+  else delete st.fill;
+  if (numFmt) st.numFmt = numFmt;
+  c.style = st;
+}
+function restoreCells(ws, cells) {
+  cells.forEach((x) => {
+    const c = ws.getRow(x.r).getCell(x.c);
+    c.value = unserial(x.v);
+    setStyle(c, x.fill, x.numFmt);
+  });
+}
+const LABEL_KEY = Object.fromEntries(Object.entries(FIELD_LABEL).map(([k, v]) => [v.toLowerCase(), k]));
+function parseShown(k, s) {
+  s = String(s == null ? "" : s).trim();
+  if (s.toLowerCase() === "none") s = "";
+  if (k === "start" || k === "end") return s ? parseTimeText(s) : null;
+  if (k === "mode") return s ? normMode(s.split("\xB7")[0]) : "";
+  if (k === "session") return normSession(s);
+  if (k === "attr") return normAttr(s);
+  if (k === "days") return parseDays(s).days;
+  if (k === "room") return normRoom(s);
+  return s;
+}
+function restoreFromLog(log, rows, ws, h2) {
+  const byKey = new Map(rows.map((r) => [r.courseCode + "-" + r.section, r]));
+  const touched = /* @__PURE__ */ new Map();
+  for (let n = 2; n <= log.rowCount; n++) {
+    const v = (i) => cellText(log.getRow(n).getCell(i).value);
+    const kind = v(1);
+    if (kind !== "Changed" && kind !== "Cancelled") continue;
+    const r = byKey.get(normCourse(v(2)) + "-" + v(3));
+    const k = LABEL_KEY[v(4).toLowerCase()];
+    if (!r || !k) continue;
+    if (!touched.has(r)) touched.set(r, { comment: v(7) });
+    r.orig[k] = parseShown(k, v(5));
+    if (!h2.map[k]) r[k] = parseShown(k, v(6));
+  }
+  touched.forEach(({ comment }, r) => {
+    const auto = autoNote(r);
+    const i = auto ? comment.indexOf(auto) : -1;
+    if (i >= 0) {
+      r.origComments = comment.slice(0, i).replace(/[;\s]+$/, "").trim();
+      r.note = comment.slice(i + auto.length).replace(/^[;\s]+/, "").trim();
+    } else r.origComments = comment;
+    const row = ws.getRow(r.src);
+    const put = (k, val) => {
+      const n = h2.map[k];
+      if (!n) return;
+      const c = row.getCell(n);
+      c.value = val;
+      if (isMarked(c)) setStyle(c, null);
+    };
+    TRACKED.forEach((k) => {
+      const o = r.orig[k];
+      if (k === "start" || k === "end") put(k, o == null ? null : o / 1440);
+      else if (k === "session") put(k, o && o !== "REG" ? sessionLabel(o) : null);
+      else put(k, o === "" || o == null ? null : o);
+    });
+    put("comments", r.origComments || null);
+  });
+  return touched.size;
+}
+function findAdditionsHeader(ws) {
+  for (let r = 1; r <= Math.min(ws.rowCount, 12); r++) {
+    const map = {};
+    ws.getRow(r).eachCell((c, n) => {
+      const t = cellText(c.value).toLowerCase().replace(/[^a-z]/g, "");
+      if (t.startsWith("status")) map.status = map.status || n;
+      else if (t === "coursecode" || t === "course") map.course = map.course || n;
+      else if (t === "section") map.section = map.section || n;
+      else if (t === "instructor") map.name = map.name || n;
+      else if (t === "cr") map.cr = map.cr || n;
+      else if (t === "hr") map.hr = map.hr || n;
+      else if (t.startsWith("daysandtimes") || t.startsWith("daystimes")) map.daytime = map.daytime || n;
+      else if (t === "room") map.room = map.room || n;
+      else if (t.startsWith("specialsection") || t.startsWith("description")) map.desc = map.desc || n;
+    });
+    if (map.course && map.section && map.daytime) return { row: r, map };
+  }
+  return null;
+}
+function labelRight(ws, label) {
+  for (let r = 1; r <= Math.min(ws.rowCount, 8); r++) {
+    const row = ws.getRow(r);
+    for (let c = 1; c <= Math.min(row.cellCount, 20); c++) {
+      if (cellText(row.getCell(c).value).toLowerCase().replace(/[^a-z]/g, "") !== label) continue;
+      for (let k = c + 1; k <= c + 4; k++) {
+        const t = cellText(row.getCell(k).value);
+        if (t) return t;
+      }
+    }
+  }
+  return "";
+}
+function parseDayTime(s) {
+  const t = String(s || "").trim();
+  if (!t || /^(tbd|tba)$/i.test(t)) return { days: "", start: null, end: null };
+  if (/async/i.test(t) && !/\d/.test(t)) return { days: "", start: null, end: null, async: true };
+  const m = /^(.*?)\s*(\d{1,2}(?::\d{2})?\s*[AaPp][Mm])\s*[-–to]+\s*(\d{1,2}(?::\d{2})?\s*[AaPp][Mm])/.exec(t);
+  if (!m) return { days: parseDays(t).days, start: null, end: null };
+  return { days: parseDays(m[1]).days, start: parseTimeText(m[2].replace(/\s+/g, " ")), end: parseTimeText(m[3].replace(/\s+/g, " ")) };
+}
+function parseDesc(s) {
+  const out = { attr: [], mode: null, session: null };
+  String(s || "").split(";").map((x) => x.trim()).filter(Boolean).forEach((p) => {
+    const low = p.toLowerCase();
+    const mode = MODES.find((m) => m.label.toLowerCase() === low || m.code.toLowerCase() === low);
+    const sess = SESSIONS.find((m) => m.code !== "REG" && (m.label.toLowerCase() === low || m.code.toLowerCase() === low));
+    if (mode) out.mode = mode.code;
+    else if (/^hybrid/i.test(p)) out.mode = /sync/i.test(p) && !/async/i.test(p) ? "HS" : "HY";
+    else if (sess) out.session = sess.code;
+    else if (/\b(7|8)\s*-?\s*w(ee)?k/i.test(p)) out.session = normSession(p);
+    else out.attr.push(p);
+  });
+  return { ...out, attr: normAttr(out.attr.join("/")) };
+}
+function readAdditionsSheet(wb) {
+  const ws = wb.worksheets[0];
+  const h2 = findAdditionsHeader(ws);
+  if (!h2) throw new Error("Could not find the Course Code / Section / Day(s) and Time(s) columns of an Additions worksheet.");
+  const data = readData(wb);
+  const saved = new Map((data && data.kind === "additions" && data.rows || []).map((d) => [d.courseCode + "-" + d.section, d]));
+  const rows = [];
+  for (let n = h2.row + 1; n <= ws.rowCount; n++) {
+    const row = ws.getRow(n);
+    const g = (k) => h2.map[k] ? cellText(row.getCell(h2.map[k]).value) : "";
+    const course = normCourse(g("course")), section = g("section");
+    if (!course || !section) continue;
+    const st = g("status").toUpperCase().slice(0, 1);
+    if (st === "C") continue;
+    const tbd = (v) => /^(tbd|tba)$/i.test(v) ? "" : v;
+    const dt = parseDayTime(g("daytime"));
+    const desc = parseDesc(g("desc"));
+    const d = saved.get(course + "-" + section) || {};
+    const room = normRoom(tbd(g("room")));
+    let mode = desc.mode || (dt.async ? "OA" : null) || d.mode || (/^OL-/i.test(room) ? "OS" : "P");
+    rows.push(blankRow({
+      status: st === "S" ? "S" : "A",
+      courseCode: course,
+      section,
+      name: tbd(g("name")),
+      cr: g("cr"),
+      hr: g("hr"),
+      days: dt.days,
+      start: dt.start,
+      end: dt.end,
+      room,
+      attr: desc.attr,
+      mode,
+      session: desc.session || d.session || "REG",
+      release: d.release || "",
+      combined: d.combined || "",
+      note: d.note || ""
+    }));
+  }
+  return { kind: "additions", rows, term: labelRight(ws, "term"), dept: labelRight(ws, "department"), meta: data ? data.meta : null, saved: !!data };
+}
+async function readWorkbookFile(buf) {
+  const wb = new ExcelJS.Workbook();
+  await wb.xlsx.load(buf.slice(0));
+  const data = readData(wb);
+  const ws = wb.worksheets[0];
+  const kind = data && data.kind || (findHeader(ws) ? "proof" : findAdditionsHeader(ws) ? "additions" : null);
+  if (kind === "proof") return readProof(buf, wb);
+  if (kind === "additions") return readAdditionsSheet(wb);
+  throw new Error("This file doesn\u2019t look like a Registrar proof or an Additions worksheet. A proof has Status, Course, Mtg Start and Days columns; an Additions worksheet has Course Code, Section and Day(s) and Time(s).");
 }
 const h = React.createElement;
 function useUndoable(initial) {
@@ -1356,12 +1639,84 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
       autoOn,
       emptyText: "No changes to the proof yet. Move or edit a section, or set one to Cancel."
     }
-  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !hasProof, onClick: onExportProof }, "Export annotated proof (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !changed.length, onClick: onClearChanges }, "Clear all"), !hasProof ? /* @__PURE__ */ React.createElement("span", { className: "why warn" }, "Import the Registrar\u2019s .xlsx to enable this export.") : /* @__PURE__ */ React.createElement("span", { className: "why" }, changed.length ? `${changed.length} changed section${changed.length === 1 ? "" : "s"} highlighted.` : "No changes yet: the file will match the original.")))), lastExport ? /* @__PURE__ */ React.createElement("p", { className: "hint ok" }, "Last export: ", /* @__PURE__ */ React.createElement("b", null, lastExport.name), " ", lastExport.how === "saved" ? "saved" : "downloaded", " at ", lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), ". Check your browser\u2019s Downloads folder if you don\u2019t see it.") : /* @__PURE__ */ React.createElement("p", { className: "hint" }, "Exports download as .xlsx files. The annotated proof also works with no changes."), bad ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, bad, " changed or added section", bad > 1 ? "s have" : " has", " errors. They still export, but review the Issues list first.") : null, /* @__PURE__ */ React.createElement("p", { className: "hint" }, "The annotated proof keeps the Registrar\u2019s formatting and adds a \u201CChange Log\u201D sheet that lists every change and addition."));
+  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !hasProof, onClick: onExportProof }, "Export annotated proof (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !changed.length, onClick: onClearChanges }, "Clear all"), !hasProof ? /* @__PURE__ */ React.createElement("span", { className: "why warn" }, "Import the Registrar\u2019s .xlsx to enable this export.") : /* @__PURE__ */ React.createElement("span", { className: "why" }, changed.length ? `${changed.length} changed section${changed.length === 1 ? "" : "s"} highlighted.` : "No changes yet: the file will match the original.")))), lastExport ? /* @__PURE__ */ React.createElement("p", { className: "hint ok" }, "Last export: ", /* @__PURE__ */ React.createElement("b", null, lastExport.name), " ", lastExport.how === "saved" ? "saved" : "downloaded", " at ", lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), ". Check your browser\u2019s Downloads folder if you don\u2019t see it.") : /* @__PURE__ */ React.createElement("p", { className: "hint" }, "Exports download as .xlsx files. To continue later or on another computer, export both files, then load them with Import: the annotated proof first, then the Additions worksheet."), bad ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, bad, " changed or added section", bad > 1 ? "s have" : " has", " errors. They still export, but review the Issues list first.") : null, /* @__PURE__ */ React.createElement("p", { className: "hint" }, "The annotated proof keeps the Registrar\u2019s formatting and adds a \u201CChange Log\u201D sheet that lists every change and addition."));
+}
+function ImportSlot({ step, title, body, accept, multiple, button, status, onFiles, tour }) {
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  return /* @__PURE__ */ React.createElement(
+    "section",
+    {
+      className: "islot" + (over ? " over" : ""),
+      "data-tour": tour,
+      onDragOver: (e) => {
+        e.preventDefault();
+        setOver(true);
+      },
+      onDragLeave: () => setOver(false),
+      onDrop: (e) => {
+        e.preventDefault();
+        setOver(false);
+        const f = [...e.dataTransfer.files || []];
+        if (f.length) onFiles(multiple ? f : f.slice(0, 1));
+      }
+    },
+    /* @__PURE__ */ React.createElement("div", { className: "istep" }, step),
+    /* @__PURE__ */ React.createElement("div", { className: "ibody" }, /* @__PURE__ */ React.createElement("h4", null, title), /* @__PURE__ */ React.createElement("p", null, body), /* @__PURE__ */ React.createElement("div", { className: "irow" }, /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn primary small", onClick: () => ref.current && ref.current.click() }, button), /* @__PURE__ */ React.createElement("span", { className: "muted idrop" }, "or drop ", multiple ? "files" : "a file", " here")), status ? /* @__PURE__ */ React.createElement("div", { className: "istatus" }, status) : null),
+    /* @__PURE__ */ React.createElement(
+      "input",
+      {
+        ref,
+        type: "file",
+        accept,
+        multiple: !!multiple,
+        hidden: true,
+        onChange: (e) => {
+          const f = [...e.target.files || []];
+          e.target.value = "";
+          if (f.length) onFiles(f);
+        }
+      }
+    )
+  );
+}
+function ImportDialog({ onClose, onProof, onAdditions, proofName, nAdded }) {
+  useEffect(() => {
+    const k = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  }, [onClose]);
+  return /* @__PURE__ */ React.createElement("div", { className: "scrim", onMouseDown: (e) => e.target === e.currentTarget && onClose() }, /* @__PURE__ */ React.createElement("div", { className: "modal import", role: "dialog", "aria-modal": "true", "aria-label": "Import files" }, /* @__PURE__ */ React.createElement("h3", null, "Import files"), /* @__PURE__ */ React.createElement(
+    ImportSlot,
+    {
+      step: "1",
+      title: "Proof",
+      tour: "import-proof",
+      body: "The Registrar\u2019s pre-printed proof (.xlsx or .csv) to start a term, or the annotated proof you exported to pick up where you left off: your changes, cancellations and notes come back with it.",
+      accept: ".xlsx,.csv",
+      button: "Choose proof\u2026",
+      onFiles: (f) => onProof(f[0]),
+      status: proofName ? /* @__PURE__ */ React.createElement(React.Fragment, null, "Loaded: ", /* @__PURE__ */ React.createElement("b", null, proofName)) : "No proof loaded yet."
+    }
+  ), /* @__PURE__ */ React.createElement(
+    ImportSlot,
+    {
+      step: "2",
+      title: "Additions worksheet",
+      tour: "import-additions",
+      multiple: true,
+      body: "The Additions worksheet you exported. Its sections are added to the schedule, and any already here with the same course and section are updated. You can choose several files, for example one per standby wave.",
+      accept: ".xlsx",
+      button: "Choose additions\u2026",
+      onFiles: onAdditions,
+      status: nAdded ? /* @__PURE__ */ React.createElement(React.Fragment, null, nAdded, " added section", nAdded === 1 ? "" : "s", " in the schedule now.") : "No added sections yet."
+    }
+  ), /* @__PURE__ */ React.createElement("div", { className: "resume-note" }, /* @__PURE__ */ React.createElement("b", null, "Continuing on another computer?"), " Export both files from the Changes tab first. Then import the annotated proof (1), followed by the Additions worksheet (2)."), /* @__PURE__ */ React.createElement("div", { className: "mactions" }, /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: onClose }, "Done"))));
 }
 const TOUR_KEY = "sched-tour-seen-v1";
 const TOUR_STEPS = [
   { title: "Welcome to Schedule Builder", body: "Plan a department\u2019s class schedule on a drag-and-drop calendar, then export what the Registrar needs. This tour takes about a minute. Your files never leave your browser.", tab: "calendar" },
-  { sel: '[data-tour="import"]', title: "1 \xB7 Import the proof", body: "Start with the Registrar\u2019s pre-printed proof (.xlsx, or a CSV with the same headers). The original file is kept so the annotated export can reuse its formatting." },
+  { sel: '[data-tour="import"]', title: "1 \xB7 Import", body: "Start a term with the Registrar\u2019s pre-printed proof (.xlsx, or a CSV with the same headers). To continue earlier work, import the two files you exported instead: the annotated proof first, then the Additions worksheet." },
   { sel: '[data-tour="settings"]', title: "2 \xB7 Set up your department", body: "Enter your department name and term, your program acronyms (for example ABC, XYZ) and your course attributes. Your programs are shown by default; other programs in the proof stay available as filters." },
   { sel: '[data-tour="tabs"]', title: "Four ways to work", body: "Calendar for drag and drop, Sections for a spreadsheet-style grid, Standby for sections held back, and Changes to review and export. The numbers show how many sections each one holds.", tab: "calendar" },
   { sel: '[data-tour="viewbar"]', fallback: '[data-tour="tabs"]', title: "Calendar", body: "Drag a block to move it, click it to edit it, or click an empty slot to add a section. Choose a day above the calendar to give it the full width when several programs overlap.", tab: "calendar" },
@@ -1369,8 +1724,9 @@ const TOUR_STEPS = [
   { sel: '[data-tour="tab-sections"]', title: "Sections grid", body: "Edit any value in place. Press + on a row to add a copy below it. Press \u2715 to remove a new section, or to cancel one from the proof (Status C). Problems such as room or instructor conflicts are flagged as you type.", tab: "sections" },
   { sel: '[data-tour="tab-standby"]', title: "Standby sections", body: "Set a section to S to hold its room and time without going live. Group sections into release waves, then press Go live when a wave is ready. \u201CCopy note for Registrar\u201D lists what to activate.", tab: "standby" },
   { sel: '[data-tour="changes"]', fallback: '[data-tour="tab-changes"]', title: "Review and export", body: "Added sections go on the Additions worksheet, and changes to the proof go in an annotated copy of the Registrar\u2019s workbook with highlighted cells and comments. Edit either table here, or Clear all to start over.", tab: "changes" },
+  { sel: '[data-tour="exportbar"]', title: "Save your place", body: "Your work is kept in this browser. To continue on another computer, or hand the schedule to a colleague, export both files here: the Additions worksheet and the annotated proof. Later, choose Import and load the annotated proof (1), then the Additions worksheet (2). Changes, cancellations, notes, standby waves and your settings all come back.", tab: "changes" },
   { sel: '[data-tour="undo"]', title: "Undo anything", body: "Every edit can be undone, and redone, with these buttons or Ctrl+Z and Ctrl+Y. Your work saves automatically in this browser.", tab: "calendar" },
-  { title: "You\u2019re set", body: "Open this tour again any time with How to use. Start with Import proof, or try the sample to look around first." }
+  { title: "You\u2019re set", body: "Open this tour again any time with How to use. Start with Import, or try the sample to look around first." }
 ];
 function Tour({ onClose, setTab, hasRows, onSample }) {
   const [i, setI] = useState(0);
@@ -1475,7 +1831,7 @@ function App() {
   const [flash, setFlash] = useState(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [lastExport, setLastExport] = useState(null);
-  const fileRef = useRef(null);
+  const [importOpen, setImportOpen] = useState(false);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
   const say = useCallback((msg, undo) => {
@@ -1523,8 +1879,25 @@ function App() {
       if (dead) return;
       setTpl(tplBuf);
       if (saved && saved.rows && saved.rows.length) {
-        const fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
-        hist.reset({ rows: fixed, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
+        let fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
+        let savedBuf = saved.proofB64 ? unb64(saved.proofB64) : null;
+        let nFixed = 0;
+        if (savedBuf) {
+          try {
+            const p = await readProof(savedBuf);
+            savedBuf = p.buf || savedBuf;
+            const bySrc = new Map(p.rows.map((r) => [r.src, r]));
+            fixed = fixed.map((r) => {
+              const q2 = r.src && r.orig ? bySrc.get(r.src) : null;
+              if (!q2 || q2.days === r.orig.days) return r;
+              nFixed++;
+              return { ...r, days: r.days === r.orig.days ? q2.days : r.days, orig: { ...r.orig, days: q2.days } };
+            });
+          } catch (e) {
+          }
+        }
+        hist.reset({ rows: fixed, proofBuf: savedBuf, proofName: saved.proofName || "" });
+        if (nFixed) setTimeout(() => say(`Corrected the days of ${nFixed} section${nFixed === 1 ? "" : "s"} that meet on more than one day (for example TuTh)`), 600);
         if (saved.term) setTerm(saved.term);
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
@@ -1743,28 +2116,118 @@ function App() {
       setOpenId(null);
     }
   };
-  const doImport = async (file) => {
+  const metaNow = () => ({ settings: { programs: settings.programs, attrs: settings.attrs, modes: settings.modes || null, sessions: settings.sessions || null, tbdExport: !!settings.tbdExport }, term, dept, autoOn });
+  const applyMeta = (meta, fileTerm, fileDept) => {
+    let configured = settings.configured;
+    if (meta && meta.settings && !settings.configured) {
+      const m = meta.settings;
+      setSettings((s) => ({
+        ...s,
+        ...m.programs ? { programs: m.programs } : {},
+        ...m.attrs ? { attrs: m.attrs } : {},
+        ...m.modes ? { modes: m.modes } : {},
+        ...m.sessions ? { sessions: m.sessions } : {},
+        tbdExport: !!m.tbdExport,
+        configured: true
+      }));
+      if (meta.autoOn != null) setAutoOn(meta.autoOn);
+      configured = true;
+    }
+    const t = meta && meta.term || fileTerm, d = meta && meta.dept || fileDept;
+    if (t && !term.trim()) setTerm(t);
+    if (d && !dept.trim()) setDept(d);
+    return configured;
+  };
+  const readFile = async (file) => {
+    if (/\.csv$/i.test(file.name)) {
+      const p = readCsv(await file.text());
+      return { ...p, kind: "proof", buf: null, resumed: 0 };
+    }
+    return readWorkbookFile(await file.arrayBuffer());
+  };
+  const applyProof = (p, name, keepNew) => {
+    const kept = keepNew ? rows.filter((r) => r.isNew) : [];
+    hist.reset({ rows: [...p.rows, ...kept], proofBuf: p.buf, proofName: name });
+    setProgs(null);
+    setOpenId(null);
+    setDraft(null);
+    setErr("");
+    setFilter({ mode: "and", rules: [] });
+    const configured = applyMeta(p.meta);
+    say(p.resumed ? `${name}: ${p.resumed} saved change${p.resumed === 1 ? "" : "s"} restored` : `${p.rows.length} sections loaded from ${name}`);
+    if (!configured) {
+      setImportOpen(false);
+      setShowSettings(true);
+    }
+  };
+  const mergeAdditions = (base, results) => {
+    const next = base.slice();
+    let added = 0, updated = 0;
+    results.forEach(({ a }) => a.rows.forEach((x) => {
+      const i = next.findIndex((r) => r.isNew && r.courseCode === x.courseCode && r.section === x.section);
+      if (i >= 0) {
+        next[i] = { ...x, id: next[i].id };
+        updated++;
+      } else {
+        next.push(x);
+        added++;
+      }
+    }));
+    return { next, added, updated };
+  };
+  const applyAdditions = (results) => {
+    if (!results.length) return;
+    const { added, updated } = mergeAdditions(rows, results);
+    setRows((rs) => mergeAdditions(rs, results).next);
+    results.forEach(({ a }) => applyMeta(a.meta, a.term, a.dept));
+    const names = results.map((x) => x.name).join(", ");
+    say(`${names}: ${added} added section${added === 1 ? "" : "s"} loaded${updated ? `, ${updated} updated` : ""}`, true);
+  };
+  const onProofFile = async (file) => {
+    if (!file) return;
     try {
-      const isCsv = /\.csv$/i.test(file.name);
-      const buf = isCsv ? null : await file.arrayBuffer();
-      const p = isCsv ? readCsv(await file.text()) : await readProof(buf);
+      const p = await readFile(file);
+      if (p.kind === "additions") {
+        applyAdditions([{ a: p, name: file.name }]);
+        return;
+      }
       if (!p.rows.length) throw new Error("No sections found. Course cells should look like \u201CANI 301 - 0900\u201D.");
-      hist.reset({ rows: p.rows, proofBuf: buf, proofName: file.name });
-      setProgs(null);
-      setOpenId(null);
-      setDraft(null);
-      setErr("");
-      setFilter({ mode: "and", rules: [] });
-      say(`${p.rows.length} sections loaded from ${file.name}`);
-      if (!settings.configured) setShowSettings(true);
+      const nNew = rows.filter((r) => r.isNew).length;
+      if (nNew) setModal({
+        title: "Replace the proof?",
+        body: `You have ${nNew} added section${nNew === 1 ? "" : "s"}. Keep them with the new proof, or start over with only what\u2019s in this file?${nChanged ? ` Changes made to the current proof (${nChanged}) are replaced either way.` : ""}`,
+        actions: [{ label: "Cancel" }, { label: "Start over", onClick: () => applyProof(p, file.name, false) }, { label: `Keep ${nNew} added`, primary: true, onClick: () => applyProof(p, file.name, true) }]
+      });
+      else if (nChanged) setModal({
+        title: "Replace the proof?",
+        body: `The ${nChanged} change${nChanged === 1 ? "" : "s"} made to the current proof will be replaced by this file. Export the annotated proof first if you need them.`,
+        actions: [{ label: "Cancel" }, { label: "Replace", primary: true, onClick: () => applyProof(p, file.name, false) }]
+      });
+      else applyProof(p, file.name, false);
     } catch (e) {
       setModal({ title: "Could not import", body: e.message || String(e), ok: "Close" });
     }
   };
-  const pickFile = (file) => {
-    if (!file) return;
-    if (nAdded || nChanged) setModal({ title: "Replace the current schedule?", body: `You have ${nAdded} added and ${nChanged} changed section${nAdded + nChanged > 1 ? "s" : ""}. Importing replaces them. Export first if you need them.`, ok: "Replace", cancel: "Keep current", onOk: () => doImport(file) });
-    else doImport(file);
+  const onAdditionFiles = async (files) => {
+    const results = [];
+    for (const file of files) {
+      try {
+        if (/\.csv$/i.test(file.name)) throw new Error("Additions worksheets are imported as .xlsx files.");
+        const a = await readWorkbookFile(await file.arrayBuffer());
+        if (a.kind === "proof") {
+          setModal({ title: "That file is a proof", body: `${file.name} looks like a proof, not an Additions worksheet. Use the Proof option (1) to import it.`, ok: "Close" });
+          continue;
+        }
+        if (!a.rows.length) {
+          say(`${file.name} has no sections to add.`);
+          continue;
+        }
+        results.push({ a, name: file.name });
+      } catch (e) {
+        setModal({ title: "Could not import " + file.name, body: e.message || String(e), ok: "Close" });
+      }
+    }
+    applyAdditions(results);
   };
   const loadSample = async () => {
     const buf = unb64(SEED_PROOF);
@@ -1824,14 +2287,14 @@ function App() {
   const exportAdd = async () => {
     try {
       const sfx = addFilter === "all" ? "" : "_" + fileSafe(addFilter === "live" ? "Live" : addFilter === "standby" ? "Standby" : "Standby_" + (addFilter.slice(4) || "unassigned"));
-      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept, settings.tbdExport));
+      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept, settings.tbdExport, metaNow()));
     } catch (e) {
       say("Export failed: " + e.message);
     }
   };
   const exportProof = async () => {
     try {
-      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term, settings.tbdExport);
+      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term, settings.tbdExport, metaNow());
       const base = (proofName || "Proof.xlsx").replace(/\.xlsx$/i, "");
       await save(`${base}_annotated.xlsx`, buf);
     } catch (e) {
@@ -1862,19 +2325,16 @@ function App() {
     }
   };
   const drawerRow = draft || rows.find((r) => r.id === openId);
-  return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("span", { className: "undo", "data-tour": "undo" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo")), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setTourOpen(true) }, "How to use"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "settings", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "import", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: ".xlsx,.csv", hidden: true, onChange: (e) => {
-    pickFile(e.target.files[0]);
-    e.target.value = "";
-  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("div", { className: "exportbar", role: "group", "aria-label": "Export" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Export"), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => {
+  return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("span", { className: "undo", "data-tour": "undo" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo")), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setTourOpen(true) }, "How to use"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "settings", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "import", onClick: () => setImportOpen(true) }, "Import"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("div", { className: "exportbar", "data-tour": "exportbar", role: "group", "aria-label": "Export" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Export"), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => {
     if (!nAdded) return setModal({ title: "No added sections yet", body: "The Additions worksheet lists sections you add. Use Add section first.", ok: "Close" });
     exportAdd();
   } }, "Additions .xlsx", nAdded ? ` (${nAdded})` : ""), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => {
-    if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar\u2019s original .xlsx. Use Import proof to open it.", ok: "Close" });
+    if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar\u2019s original .xlsx. Use Import to open it.", ok: "Close" });
     exportProof();
   } }, "Annotated proof .xlsx", nChanged ? ` (${nChanged})` : "")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist", "data-tour": "tabs" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "data-tour": "tab-" + k, "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters", "data-tour": "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
     setFilterOpen((v) => !v);
     if (!filter.rules.length) setFilter((f) => ({ ...f, rules: [newRule()] }));
-  } }, "\u26B2 Filter", activeRules.length ? /* @__PURE__ */ React.createElement("span", { className: "badge" }, activeRules.length) : null), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), filterOpen ? /* @__PURE__ */ React.createElement(FilterPanel, { filter, setFilter, attrOptions: attrList, onClose: () => setFilterOpen(false), matchCount: visible.length, total: visibleBase.length }) : null, !filterOpen && activeRules.length ? /* @__PURE__ */ React.createElement("div", { className: "fchips" }, activeRules.map((x) => /* @__PURE__ */ React.createElement("span", { key: x.id, className: "tag-chip" }, ruleText(x), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Remove filter", onClick: () => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) })) }, "\u2715"))), /* @__PURE__ */ React.createElement("span", { className: "muted" }, filter.mode === "or" ? "match any" : "match all", " \xB7 ", visible.length, " of ", visibleBase.length), /* @__PURE__ */ React.createElement("button", { className: "mini", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear")) : null, err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
+  } }, "\u26B2 Filter", activeRules.length ? /* @__PURE__ */ React.createElement("span", { className: "badge" }, activeRules.length) : null), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), filterOpen ? /* @__PURE__ */ React.createElement(FilterPanel, { filter, setFilter, attrOptions: attrList, onClose: () => setFilterOpen(false), matchCount: visible.length, total: visibleBase.length }) : null, !filterOpen && activeRules.length ? /* @__PURE__ */ React.createElement("div", { className: "fchips" }, activeRules.map((x) => /* @__PURE__ */ React.createElement("span", { key: x.id, className: "tag-chip" }, ruleText(x), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Remove filter", onClick: () => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) })) }, "\u2715"))), /* @__PURE__ */ React.createElement("span", { className: "muted" }, filter.mode === "or" ? "match any" : "match all", " \xB7 ", visible.length, " of ", visibleBase.length), /* @__PURE__ */ React.createElement("button", { className: "mini", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear")) : null, err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("p", { className: "welcome-resume" }, /* @__PURE__ */ React.createElement("b", null, "Continuing from another computer?"), " Import the annotated proof you exported, then your Additions worksheet. Your changes, notes and settings come back with them."), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => setImportOpen(true) }, "Import files"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
     CalendarView,
     {
       rows: visible,
@@ -1932,7 +2392,7 @@ function App() {
   ) : null), toast ? /* @__PURE__ */ React.createElement("div", { className: "toast", role: "status" }, /* @__PURE__ */ React.createElement("span", null, toast.msg), toast.undo ? /* @__PURE__ */ React.createElement("button", { onClick: () => {
     hist.undo();
     setToast(null);
-  } }, "Undo") : null) : null, tourOpen ? /* @__PURE__ */ React.createElement(Tour, { onClose: closeTour, setTab, hasRows: rows.length > 0, onSample: loadSample }) : null, showSettings ? /* @__PURE__ */ React.createElement(
+  } }, "Undo") : null) : null, importOpen ? /* @__PURE__ */ React.createElement(ImportDialog, { onClose: () => setImportOpen(false), onProof: onProofFile, onAdditions: onAdditionFiles, proofName, nAdded }) : null, tourOpen ? /* @__PURE__ */ React.createElement(Tour, { onClose: closeTour, setTab, hasRows: rows.length > 0, onSample: loadSample }) : null, showSettings ? /* @__PURE__ */ React.createElement(
     Modal,
     {
       title: "Department settings",
@@ -1952,7 +2412,10 @@ function App() {
     {
       title: modal.title,
       onClose: () => setModal(null),
-      actions: /* @__PURE__ */ React.createElement(React.Fragment, null, modal.cancel ? /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setModal(null) }, modal.cancel) : null, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => {
+      actions: modal.actions ? /* @__PURE__ */ React.createElement(React.Fragment, null, modal.actions.map((a, i) => /* @__PURE__ */ React.createElement("button", { key: i, className: "btn" + (a.primary ? " primary" : ""), onClick: () => {
+        setModal(null);
+        a.onClick && a.onClick();
+      } }, a.label))) : /* @__PURE__ */ React.createElement(React.Fragment, null, modal.cancel ? /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setModal(null) }, modal.cancel) : null, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => {
         const f = modal.onOk;
         setModal(null);
         f && f();

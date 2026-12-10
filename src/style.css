@@ -179,3 +179,13 @@ textarea.cell{width:100%;resize:vertical}
 .exportbar{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
 .why{align-self:center;font-size:12px;color:var(--muted)}.why.warn{color:var(--warn)}
 .hint.ok{color:var(--ok)}
+.toast{z-index:80}
+.modal.import{max-width:600px}
+.islot{display:flex;gap:14px;border:1px dashed var(--line);border-radius:12px;padding:14px;margin-bottom:10px;background:var(--surface)}
+.islot.over{border-color:var(--accent);background:var(--accent-soft)}
+.istep{flex:none;width:28px;height:28px;border-radius:50%;background:var(--accent);color:var(--accent-fg);display:grid;place-items:center;font-weight:700}
+.ibody{min-width:0;flex:1}.ibody h4{margin:2px 0 4px;font-size:15px}.ibody p{margin:0 0 10px;color:var(--muted);font-size:13px;line-height:1.5}
+.irow{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.idrop{font-size:12px}
+.istatus{margin-top:8px;font-size:12px;color:var(--fg)}
+.resume-note{font-size:13px;background:var(--surface2);border-radius:8px;padding:9px 12px;color:var(--muted)}.resume-note b{color:var(--fg)}
+.welcome-resume{background:var(--surface2);border-radius:8px;padding:9px 12px;font-size:13px}.welcome-resume b{color:var(--fg)}

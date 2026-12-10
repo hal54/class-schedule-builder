@@ -39,7 +39,7 @@ function App() {
   const [flash, setFlash] = useState(null);
   const [tourOpen, setTourOpen] = useState(false);
   const [lastExport, setLastExport] = useState(null);
-  const fileRef = useRef(null);
+  const [importOpen, setImportOpen] = useState(false);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
 
@@ -78,8 +78,26 @@ function App() {
       if (dead) return;
       setTpl(tplBuf);
       if (saved && saved.rows && saved.rows.length) {
-        const fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
-        hist.reset({ rows: fixed, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
+        let fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
+        let savedBuf = saved.proofB64 ? unb64(saved.proofB64) : null;
+        /* Earlier versions read multi-day cells such as "TuTh" or "MW" as a single day.
+           Re-read the saved proof and correct those sections. */
+        let nFixed = 0;
+        if (savedBuf) {
+          try {
+            const p = await readProof(savedBuf);
+            savedBuf = p.buf || savedBuf;
+            const bySrc = new Map(p.rows.map((r) => [r.src, r]));
+            fixed = fixed.map((r) => {
+              const q = r.src && r.orig ? bySrc.get(r.src) : null;
+              if (!q || q.days === r.orig.days) return r;
+              nFixed++;
+              return { ...r, days: r.days === r.orig.days ? q.days : r.days, orig: { ...r.orig, days: q.days } };
+            });
+          } catch (e) {}
+        }
+        hist.reset({ rows: fixed, proofBuf: savedBuf, proofName: saved.proofName || "" });
+        if (nFixed) setTimeout(() => say(`Corrected the days of ${nFixed} section${nFixed === 1 ? "" : "s"} that meet on more than one day (for example TuTh)`), 600);
         if (saved.term) setTerm(saved.term);
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
@@ -214,22 +232,78 @@ function App() {
   };
 
   /* ---- import ---- */
-  const doImport = async (file) => {
+  const metaNow = () => ({ settings: { programs: settings.programs, attrs: settings.attrs, modes: settings.modes || null, sessions: settings.sessions || null, tbdExport: !!settings.tbdExport }, term, dept, autoOn });
+  /* Settings saved in an exported file are used when this browser has none yet (for example, another computer). */
+  const applyMeta = (meta, fileTerm, fileDept) => {
+    let configured = settings.configured;
+    if (meta && meta.settings && !settings.configured) {
+      const m = meta.settings;
+      setSettings((s) => ({ ...s, ...(m.programs ? { programs: m.programs } : {}), ...(m.attrs ? { attrs: m.attrs } : {}),
+        ...(m.modes ? { modes: m.modes } : {}), ...(m.sessions ? { sessions: m.sessions } : {}), tbdExport: !!m.tbdExport, configured: true }));
+      if (meta.autoOn != null) setAutoOn(meta.autoOn);
+      configured = true;
+    }
+    const t = (meta && meta.term) || fileTerm, d = (meta && meta.dept) || fileDept;
+    if (t && !term.trim()) setTerm(t);
+    if (d && !dept.trim()) setDept(d);
+    return configured;
+  };
+  const readFile = async (file) => {
+    if (/\.csv$/i.test(file.name)) { const p = readCsv(await file.text()); return { ...p, kind: "proof", buf: null, resumed: 0 }; }
+    return readWorkbookFile(await file.arrayBuffer());
+  };
+  const applyProof = (p, name, keepNew) => {
+    const kept = keepNew ? rows.filter((r) => r.isNew) : [];
+    hist.reset({ rows: [...p.rows, ...kept], proofBuf: p.buf, proofName: name });
+    setProgs(null); setOpenId(null); setDraft(null); setErr(""); setFilter({ mode: "and", rules: [] });
+    const configured = applyMeta(p.meta);
+    say(p.resumed ? `${name}: ${p.resumed} saved change${p.resumed === 1 ? "" : "s"} restored` : `${p.rows.length} sections loaded from ${name}`);
+    if (!configured) { setImportOpen(false); setShowSettings(true); }
+  };
+  /* Merges parsed Additions worksheets: same course and section updates the existing added section. */
+  const mergeAdditions = (base, results) => {
+    const next = base.slice();
+    let added = 0, updated = 0;
+    results.forEach(({ a }) => a.rows.forEach((x) => {
+      const i = next.findIndex((r) => r.isNew && r.courseCode === x.courseCode && r.section === x.section);
+      if (i >= 0) { next[i] = { ...x, id: next[i].id }; updated++; } else { next.push(x); added++; }
+    }));
+    return { next, added, updated };
+  };
+  const applyAdditions = (results) => {
+    if (!results.length) return;
+    const { added, updated } = mergeAdditions(rows, results);
+    setRows((rs) => mergeAdditions(rs, results).next);
+    results.forEach(({ a }) => applyMeta(a.meta, a.term, a.dept));
+    const names = results.map((x) => x.name).join(", ");
+    say(`${names}: ${added} added section${added === 1 ? "" : "s"} loaded${updated ? `, ${updated} updated` : ""}`, true);
+  };
+  const onProofFile = async (file) => {
+    if (!file) return;
     try {
-      const isCsv = /\.csv$/i.test(file.name);
-      const buf = isCsv ? null : await file.arrayBuffer();
-      const p = isCsv ? readCsv(await file.text()) : await readProof(buf);
+      const p = await readFile(file);
+      if (p.kind === "additions") { applyAdditions([{ a: p, name: file.name }]); return; }
       if (!p.rows.length) throw new Error("No sections found. Course cells should look like “ANI 301 - 0900”.");
-      hist.reset({ rows: p.rows, proofBuf: buf, proofName: file.name });
-      setProgs(null); setOpenId(null); setDraft(null); setErr(""); setFilter({ mode: "and", rules: [] });
-      say(`${p.rows.length} sections loaded from ${file.name}`);
-      if (!settings.configured) setShowSettings(true);
+      const nNew = rows.filter((r) => r.isNew).length;
+      if (nNew) setModal({ title: "Replace the proof?", body: `You have ${nNew} added section${nNew === 1 ? "" : "s"}. Keep them with the new proof, or start over with only what’s in this file?${nChanged ? ` Changes made to the current proof (${nChanged}) are replaced either way.` : ""}`,
+        actions: [{ label: "Cancel" }, { label: "Start over", onClick: () => applyProof(p, file.name, false) }, { label: `Keep ${nNew} added`, primary: true, onClick: () => applyProof(p, file.name, true) }] });
+      else if (nChanged) setModal({ title: "Replace the proof?", body: `The ${nChanged} change${nChanged === 1 ? "" : "s"} made to the current proof will be replaced by this file. Export the annotated proof first if you need them.`,
+        actions: [{ label: "Cancel" }, { label: "Replace", primary: true, onClick: () => applyProof(p, file.name, false) }] });
+      else applyProof(p, file.name, false);
     } catch (e) { setModal({ title: "Could not import", body: e.message || String(e), ok: "Close" }); }
   };
-  const pickFile = (file) => {
-    if (!file) return;
-    if (nAdded || nChanged) setModal({ title: "Replace the current schedule?", body: `You have ${nAdded} added and ${nChanged} changed section${nAdded + nChanged > 1 ? "s" : ""}. Importing replaces them. Export first if you need them.`, ok: "Replace", cancel: "Keep current", onOk: () => doImport(file) });
-    else doImport(file);
+  const onAdditionFiles = async (files) => {
+    const results = [];
+    for (const file of files) {
+      try {
+        if (/\.csv$/i.test(file.name)) throw new Error("Additions worksheets are imported as .xlsx files.");
+        const a = await readWorkbookFile(await file.arrayBuffer());
+        if (a.kind === "proof") { setModal({ title: "That file is a proof", body: `${file.name} looks like a proof, not an Additions worksheet. Use the Proof option (1) to import it.`, ok: "Close" }); continue; }
+        if (!a.rows.length) { say(`${file.name} has no sections to add.`); continue; }
+        results.push({ a, name: file.name });
+      } catch (e) { setModal({ title: "Could not import " + file.name, body: e.message || String(e), ok: "Close" }); }
+    }
+    applyAdditions(results);
   };
 
   const loadSample = async () => {
@@ -266,12 +340,12 @@ function App() {
   };
   const exportAdd = async () => {
     try { const sfx = addFilter === "all" ? "" : "_" + fileSafe(addFilter === "live" ? "Live" : addFilter === "standby" ? "Standby" : "Standby_" + (addFilter.slice(4) || "unassigned"));
-      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept, settings.tbdExport)); }
+      await save(`${fileSafe(term) || "Term"}_Class_Additions_Worksheet${sfx}.xlsx`, await buildAdditions(tpl, rows.filter((r) => !r.isNew || addMatch(r, addFilter)), term, dept, settings.tbdExport, metaNow())); }
     catch (e) { say("Export failed: " + e.message); }
   };
   const exportProof = async () => {
     try {
-      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term, settings.tbdExport);
+      const { buf } = await buildAnnotated(proofBuf, rows, autoOn, term, settings.tbdExport, metaNow());
       const base = (proofName || "Proof.xlsx").replace(/\.xlsx$/i, "");
       await save(`${base}_annotated.xlsx`, buf);
     } catch (e) { say("Export failed: " + e.message); }
@@ -310,19 +384,18 @@ function App() {
             <button className="btn" disabled={!hist.canRedo} onClick={hist.redo} title="Redo (Ctrl+Y)">↷ Redo</button></span>
             <button className="btn" onClick={() => setTourOpen(true)}>How to use</button>
             <button className="btn" data-tour="settings" onClick={() => setShowSettings(true)}>Settings</button>
-            <button className="btn" data-tour="import" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
+            <button className="btn" data-tour="import" onClick={() => setImportOpen(true)}>Import</button>
             <button className="btn primary" onClick={() => newDraft({ days: "", mode: "P" })}>+ Add section</button>
-            <input ref={fileRef} type="file" accept=".xlsx,.csv" hidden onChange={(e) => { pickFile(e.target.files[0]); e.target.value = ""; }} />
           </div>
         </div>
         <div className="stats">
           <div className="stat"><b>{visible.length}</b><span>shown</span></div>
           <div className="stat"><b>{nAdded}</b><span>added</span></div>
           <div className="stat"><b>{nChanged}</b><span>changed</span></div>
-          <div className="exportbar" role="group" aria-label="Export">
+          <div className="exportbar" data-tour="exportbar" role="group" aria-label="Export">
             <span className="flabel inl">Export</span>
             <button className="btn small primary" onClick={() => { if (!nAdded) return setModal({ title: "No added sections yet", body: "The Additions worksheet lists sections you add. Use Add section first.", ok: "Close" }); exportAdd(); }}>Additions .xlsx{nAdded ? ` (${nAdded})` : ""}</button>
-            <button className="btn small primary" onClick={() => { if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar’s original .xlsx. Use Import proof to open it.", ok: "Close" }); exportProof(); }}>Annotated proof .xlsx{nChanged ? ` (${nChanged})` : ""}</button>
+            <button className="btn small primary" onClick={() => { if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar’s original .xlsx. Use Import to open it.", ok: "Close" }); exportProof(); }}>Annotated proof .xlsx{nChanged ? ` (${nChanged})` : ""}</button>
           </div>
           <button className={"stat btnstat" + (nErr ? " bad" : "")} onClick={() => setIssuesOpen((v) => !v)} aria-expanded={issuesOpen}><b>{nErr}</b><span>{issueList.length - nErr ? `errors · ${issueList.length - nErr} notes` : "errors"}</span></button>
         </div>
@@ -373,8 +446,9 @@ function App() {
                 <li>Choose your department’s program acronyms in Settings.</li>
                 <li>Move, edit and add sections. Everything saves in this browser.</li>
               </ol>
+              <p className="welcome-resume"><b>Continuing from another computer?</b> Import the annotated proof you exported, then your Additions worksheet. Your changes, notes and settings come back with them.</p>
               <div className="actions">
-                <button className="btn primary" onClick={() => fileRef.current && fileRef.current.click()}>Import proof</button>
+                <button className="btn primary" onClick={() => setImportOpen(true)}>Import files</button>
                 <button className="btn" onClick={loadSample}>Try the sample (Media Arts &amp; Technology)</button>
               </div>
             </div>
@@ -401,6 +475,7 @@ function App() {
           <span>{toast.msg}</span>
           {toast.undo ? <button onClick={() => { hist.undo(); setToast(null); }}>Undo</button> : null}
         </div>) : null}
+      {importOpen ? <ImportDialog onClose={() => setImportOpen(false)} onProof={onProofFile} onAdditions={onAdditionFiles} proofName={proofName} nAdded={nAdded} /> : null}
       {tourOpen ? <Tour onClose={closeTour} setTab={setTab} hasRows={rows.length > 0} onSample={loadSample} /> : null}
       {showSettings ? (
         <Modal title="Department settings" onClose={() => { setSettings((s) => ({ ...s, configured: true })); setShowSettings(false); }}
@@ -425,7 +500,7 @@ function App() {
         </Modal>) : null}
       {modal ? (
         <Modal title={modal.title} onClose={() => setModal(null)}
-          actions={<>{modal.cancel ? <button className="btn" onClick={() => setModal(null)}>{modal.cancel}</button> : null}
+          actions={modal.actions ? <>{modal.actions.map((a, i) => <button key={i} className={"btn" + (a.primary ? " primary" : "")} onClick={() => { setModal(null); a.onClick && a.onClick(); }}>{a.label}</button>)}</> : <>{modal.cancel ? <button className="btn" onClick={() => setModal(null)}>{modal.cancel}</button> : null}
             <button className="btn primary" onClick={() => { const f = modal.onOk; setModal(null); f && f(); }}>{modal.ok}</button></>}>
           {modal.pre ? <textarea className="cell" readOnly rows={8} value={modal.body} onFocus={(e) => e.target.select()} /> : <p>{modal.body}</p>}
         </Modal>) : null}
