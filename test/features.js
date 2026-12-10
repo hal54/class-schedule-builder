@@ -24,8 +24,8 @@ await page.click(".viewbar button:has-text('Week')");
 console.log("week cols",await page.locator(".daycol").count());
 // standby: mark a section standby via grid
 await page.click("text=Sections");await page.waitForSelector(".sg");
-await page.locator(".sg tbody tr select").first().selectOption("S");
-await page.locator(".sg tbody tr select").nth(2).selectOption("S");
+await page.locator(".sg tbody tr select[aria-label=Status]").first().selectOption("S");
+await page.locator(".sg tbody tr select[aria-label=Status]").nth(2).selectOption("S");
 await page.click(".tabs button:has-text('Standby')");
 console.log("standby groups",await page.locator(".sb-group").count(),(await page.locator(".sb-group").first().innerText()).replace(/\n+/g," | "));
 const inp=page.locator(".sb-group .combo input").first();await inp.click();await inp.fill("Wave 2");await inp.press("Enter");
