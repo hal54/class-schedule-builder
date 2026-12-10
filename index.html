@@ -177,6 +177,9 @@ textarea.cell{width:100%;resize:vertical}
 .blk .b3,.blk .b4{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.9}.blk .b4{opacity:.7}
 .blk .tbd{font-style:italic;opacity:.55}
 .tbdset{margin-top:2px}
+.codelist{display:flex;flex-direction:column;gap:5px}.coderow{display:flex;gap:6px;align-items:center}.coderow .cell{flex:1}
+.code{min-width:44px;font-weight:700;font-variant-numeric:tabular-nums}.code-in{max-width:80px;flex:none!important}
+.mt{font-style:normal;font-size:10px;font-weight:700;margin-left:5px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--c) 30%,var(--surface))}
 
 </style>
 <div id="root"></div>
@@ -189,11 +192,39 @@ const SEED_TPL="UEsDBBQABgAIAAAAIQBvIZiHtAEAAFEIAAATAAgCW0NvbnRlbnRfVHlwZXNdLnht
 const { useState, useEffect, useMemo, useRef, useCallback } = React;
 const DAYS = ["M", "Tu", "W", "Th", "F", "Sa", "Su"];
 const DAY_NAME = { M: "Mon", Tu: "Tue", W: "Wed", Th: "Thu", F: "Fri", Sa: "Sat", Su: "Sun" };
-const MODES = [
+const DEFAULT_MODES = [
   { code: "P", label: "In person" },
   { code: "OS", label: "Online sync" },
-  { code: "OA", label: "Online async" }
+  { code: "OA", label: "Online async" },
+  { code: "HY", label: "Hybrid: in person + async" },
+  { code: "HS", label: "Hybrid: in person + sync" }
 ];
+const DEFAULT_SESSIONS = [
+  { code: "REG", label: "Regular" },
+  { code: "7W", label: "7-week express" },
+  { code: "8W", label: "8-week express" }
+];
+const MODES = DEFAULT_MODES.map((m) => ({ ...m }));
+const SESSIONS = DEFAULT_SESSIONS.map((m) => ({ ...m }));
+function applyLists(modes, sessions) {
+  const mm = modes && modes.length ? modes : DEFAULT_MODES, ss = sessions && sessions.length ? sessions : DEFAULT_SESSIONS;
+  MODES.length = 0;
+  mm.forEach((m) => MODES.push({ ...m }));
+  SESSIONS.length = 0;
+  ss.forEach((m) => SESSIONS.push({ ...m }));
+}
+const modeLabel = (c) => (MODES.find((m) => m.code === c) || { label: c }).label;
+const sessionLabel = (c) => (SESSIONS.find((m) => m.code === (c || "REG")) || { label: c || "Regular" }).label;
+const isHybrid = (c) => /^H/i.test(c || "");
+function normSession(s) {
+  const t = String(s || "").trim().toLowerCase();
+  if (!t) return "REG";
+  const exact = SESSIONS.find((x) => x.code.toLowerCase() === t || x.label.toLowerCase() === t);
+  if (exact) return exact.code;
+  if (/^7/.test(t)) return (SESSIONS.find((x) => /^7/.test(x.code)) || { code: "7W" }).code;
+  if (/^8/.test(t)) return (SESSIONS.find((x) => /^8/.test(x.code)) || { code: "8W" }).code;
+  return "REG";
+}
 const STATUSES = [
   { code: "A", label: "A \xB7 Active" },
   { code: "S", label: "S \xB7 Standby" },
@@ -202,7 +233,7 @@ const STATUSES = [
 const BASE_ATTRS = ["OERS", "WRIC", "HON", "WI", "ZTC"];
 const DURATIONS = [75, 100, 135, 165, 220];
 const TIME_FMT = "[$-409]h:mm\\ AM/PM;@";
-const TRACKED = ["status", "combined", "room", "days", "start", "end", "mode", "attr", "name"];
+const TRACKED = ["status", "combined", "room", "days", "start", "end", "mode", "session", "attr", "name"];
 const FIELD_LABEL = {
   status: "Status",
   combined: "Combined",
@@ -211,6 +242,7 @@ const FIELD_LABEL = {
   start: "Start",
   end: "End",
   mode: "Mode",
+  session: "Session",
   attr: "Attribute",
   name: "Name"
 };
@@ -308,6 +340,8 @@ const attrKey = (s) => normAttr(s).split("/").filter(Boolean).sort().join("/");
 function normMode(s) {
   const t = String(s || "").trim().toLowerCase().replace(/[^a-z]/g, "");
   if (!t) return "P";
+  if (["hy", "hybrid", "h", "hybridasync", "hybridasynchronous"].includes(t)) return "HY";
+  if (["hs", "hybridsync", "hybridsynchronous"].includes(t)) return "HS";
   if (["p", "inperson", "faceToFace".toLowerCase(), "ftf", "f2f"].includes(t)) return "P";
   if (["os", "onlinesynchronous", "onlinesync", "synchronous", "sync"].includes(t)) return "OS";
   if (["oa", "onlineasynchronous", "onlineasync", "asynchronous", "async"].includes(t)) return "OA";
@@ -337,6 +371,7 @@ function blankRow(over) {
     start: null,
     end: null,
     mode: "P",
+    session: "REG",
     attr: "",
     name: "",
     note: "",
@@ -356,6 +391,7 @@ function whenOf(r) {
 }
 function sameField(k, a, b) {
   if (k === "attr") return attrKey(a) === attrKey(b);
+  if (k === "session") return (a || "REG") === (b || "REG");
   if (k === "start" || k === "end") return (a == null ? null : a) === (b == null ? null : b);
   return String(a || "").trim() === String(b || "").trim();
 }
@@ -376,6 +412,7 @@ function autoNote(r) {
   }
   if (ch.includes("room")) p.push(`Change room to ${r.room || "TBA"} (was ${r.orig.room || "none"})`);
   if (ch.includes("mode")) p.push(`Change mode to ${r.mode} (was ${r.orig.mode})`);
+  if (ch.includes("session")) p.push(`Change session to ${sessionLabel(r.session)} (was ${sessionLabel(r.orig.session)})`);
   if (ch.includes("attr")) p.push(`Change attribute to ${r.attr || "none"} (was ${r.orig.attr || "none"})`);
   return p.join("; ");
 }
@@ -391,7 +428,8 @@ const FIELD_SHOW = {
   name: (v) => v || "none",
   combined: (v) => v || "none",
   status: (v) => v || "none",
-  mode: (v) => v || "none"
+  mode: (v) => v ? v + " \xB7 " + modeLabel(v) : "none",
+  session: (v) => sessionLabel(v)
 };
 function diffList(r) {
   return changedFields(r).map((k) => ({ key: k, label: FIELD_LABEL[k], was: FIELD_SHOW[k](r.orig[k]), now: FIELD_SHOW[k](r[k]) }));
@@ -446,6 +484,7 @@ function validateRow(r, others) {
       add("err", "instr", `${r.name} is also teaching ${labelOf(o)} (${whenOf(o)})`);
     }
   }
+  if (isHybrid(r.mode) && !physicalRoom(r.room)) add("warn", "mode", "Hybrid sections meet in person: add a room");
   if (r.isNew && (!String(r.cr).trim() || !String(r.hr).trim())) add("warn", "crhr", "Add CR and HR for the Additions worksheet");
   return out;
 }
@@ -553,7 +592,12 @@ const FILTER_FIELDS = [
   { k: "start", label: "Start time", type: "time", get: (r) => r.start },
   { k: "end", label: "End time", type: "time", get: (r) => r.end },
   { k: "status", label: "Status", type: "enum", options: [["A", "A \xB7 Active"], ["S", "S \xB7 Standby"], ["C", "C \xB7 Cancel"]], get: (r) => r.status },
-  { k: "mode", label: "Mode", type: "enum", options: [["P", "In person"], ["OS", "Online sync"], ["OA", "Online async"]], get: (r) => r.mode },
+  { k: "mode", label: "Mode", type: "enum", get options() {
+    return MODES.map((m) => [m.code, m.label]);
+  }, get: (r) => r.mode },
+  { k: "session", label: "Session", type: "enum", get options() {
+    return SESSIONS.map((m) => [m.code, m.label]);
+  }, get: (r) => r.session || "REG" },
   { k: "attr", label: "Attribute", type: "set", options: null, get: (r) => r.attr.split("/").filter(Boolean) },
   { k: "combined", label: "Combined", type: "text", vocab: "combined", get: (r) => r.combined },
   { k: "release", label: "Release", type: "text", vocab: "releases", get: (r) => r.release || "" },
@@ -637,6 +681,7 @@ const HEAD_KEYS = {
   days: ["days"],
   mode: ["mode"],
   attr: ["crseattr", "attr", "attribute"],
+  session: ["session", "sess"],
   name: ["name", "instructor"],
   comments: ["comments", "comment"]
 };
@@ -668,6 +713,7 @@ function rowFromCells(get, srcRow) {
     start: readTime(get("start")),
     end: readTime(get("end")),
     mode: normMode(cellText(get("mode"))),
+    session: normSession(cellText(get("session"))),
     attr: normAttr(cellText(get("attr"))),
     name: cellText(get("name")),
     origComments: cellText(get("comments"))
@@ -740,6 +786,12 @@ const dayTimeText = (r) => {
   return `${r.days} ${fmt12(r.start)} - ${fmt12(r.end)}`;
 };
 const toBuffer = (b) => b instanceof ArrayBuffer ? b : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
+function specialDesc(r) {
+  const parts = [r.attr];
+  if (isHybrid(r.mode)) parts.push(modeLabel(r.mode));
+  if ((r.session || "REG") !== "REG") parts.push(sessionLabel(r.session));
+  return parts.filter(Boolean).join("; ");
+}
 async function buildAdditions(tplBuf, rows, term, dept, tbd) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(tplBuf.slice(0));
@@ -759,7 +811,7 @@ async function buildAdditions(tplBuf, rows, term, dept, tbd) {
       }
     }
     const T = (v) => tbd && !String(v || "").trim() ? "TBD" : v;
-    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, T(r.name), String(r.cr || ""), String(r.hr || ""), r.mode === "OA" ? dayTimeText(r) : T(dayTimeText(r)), T(r.room), r.attr];
+    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, T(r.name), String(r.cr || ""), String(r.hr || ""), r.mode === "OA" ? dayTimeText(r) : T(dayTimeText(r)), T(r.room), specialDesc(r)];
     vals.forEach((v, c) => {
       ws.getRow(n).getCell(c + 1).value = v;
     });
@@ -793,14 +845,15 @@ async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
     const ch = changedFields(r);
     const fill = r.status === "C" && r.orig.status !== "C" ? RED : YELLOW;
     const put = (k, v, isTime) => {
-      const c = row.getCell(col(k) || 0);
       if (!col(k)) return;
+      const c = row.getCell(col(k));
       c.value = v;
       paint(c, fill, isTime);
     };
     ch.forEach((k) => {
       if (k === "start" || k === "end") put(k, r[k] == null ? null : r[k] / 1440, true);
       else if (k === "status") put("status", r.status);
+      else if (k === "session") put("session", sessionLabel(r.session));
       else put(k, r[k] === "" ? tbd && (k === "name" || k === "room") ? "TBD" : null : r[k]);
     });
     const cm = exportComment(r, autoOn);
@@ -994,6 +1047,17 @@ function TagEditor({ values, onChange, placeholder, suggestions }) {
     }
   )), suggestions && suggestions.filter((x) => !values.includes(x)).length ? /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Found in your proof"), suggestions.filter((x) => !values.includes(x)).map((x) => /* @__PURE__ */ React.createElement("button", { key: x, type: "button", className: "mini", onClick: () => add(x) }, "+ ", x))) : null);
 }
+function CodeList({ items, onChange, locked }) {
+  const [c, setC] = useState(""), [l, setL] = useState("");
+  const add = () => {
+    const code = c.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code || items.some((x) => x.code === code)) return;
+    onChange([...items, { code, label: l.trim() || code }]);
+    setC("");
+    setL("");
+  };
+  return /* @__PURE__ */ React.createElement("div", { className: "codelist" }, items.map((x) => /* @__PURE__ */ React.createElement("div", { key: x.code, className: "coderow" }, /* @__PURE__ */ React.createElement("span", { className: "code" }, x.code), /* @__PURE__ */ React.createElement(CommitInput, { value: x.label, onCommit: (v) => onChange(items.map((y) => y.code === x.code ? { ...y, label: v.trim() || x.code } : y)) }), locked.includes(x.code) ? /* @__PURE__ */ React.createElement("span", { className: "icon", "aria-hidden": true }) : /* @__PURE__ */ React.createElement("button", { type: "button", className: "icon x", "aria-label": "Remove " + x.code, onClick: () => onChange(items.filter((y) => y.code !== x.code)) }, "\u2715"))), /* @__PURE__ */ React.createElement("div", { className: "coderow" }, /* @__PURE__ */ React.createElement("input", { className: "cell code-in", value: c, placeholder: "Code", onChange: (e) => setC(e.target.value), onKeyDown: (e) => e.key === "Enter" && add() }), /* @__PURE__ */ React.createElement("input", { className: "cell", value: l, placeholder: "Label", onChange: (e) => setL(e.target.value), onKeyDown: (e) => e.key === "Enter" && add() }), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small", onClick: add }, "Add")));
+}
 function TimeInput({ value, onCommit, label, cls }) {
   return /* @__PURE__ */ React.createElement("span", { className: "timewrap" + (value == null ? " isnull" : "") }, /* @__PURE__ */ React.createElement(
     "input",
@@ -1105,7 +1169,7 @@ function Drawer({ row, rows, isNewDraft, memory, attrList, onSave, onClose, onDe
   } }), sug && sug !== d.section ? /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small", onClick: () => {
     setSectionTouched(false);
     upd({ section: sug });
-  }, title: "Start time (HHMM), or 05xx for async" }, "Use ", sug) : null))), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Status"), /* @__PURE__ */ React.createElement(Seg, { value: d.status, options: STATUSES.map((s) => ({ code: s.code, label: s.label })), onChange: (c) => upd({ status: c }) })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Mode"), /* @__PURE__ */ React.createElement(Seg, { value: d.mode, options: MODES.map((m) => ({ ...m, short: m.code })), onChange: setMode }))), d.status === "S" ? /* @__PURE__ */ React.createElement(Field, { label: "Release plan", hint: "Standby sections hold their room and time but are not live. Name the wave they go live with, e.g. \u201CWave 2\u201D or \u201CJan 15\u201D." }, /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: d.release || "", placeholder: "e.g. Wave 2", onChange: (x) => upd({ release: x }), onCommit: (x) => upd({ release: x.trim() }) })) : null, d.mode !== "OA" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Days"), /* @__PURE__ */ React.createElement("div", { className: "chips" }, DAYS.slice(0, 6).map((x) => /* @__PURE__ */ React.createElement(Chip, { key: x, on: dayset.has(x), onClick: () => toggleDay(x) }, DAY_NAME[x]))), /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, [["MW", "M/W"], ["TuTh", "Tu/Th"], ["M", "M"], ["Tu", "Tu"], ["W", "W"], ["Th", "Th"], ["F", "F"], ["Sa", "Sa"]].map(([v, l]) => /* @__PURE__ */ React.createElement("button", { key: v, type: "button", className: "mini", onClick: () => upd({ days: v }) }, l)))), /* @__PURE__ */ React.createElement("div", { className: "grid3" }, /* @__PURE__ */ React.createElement(Field, { label: "Start" }, /* @__PURE__ */ React.createElement(TimeInput, { value: d.start, onCommit: setStart, label: "Start" })), /* @__PURE__ */ React.createElement(Field, { label: "End" }, /* @__PURE__ */ React.createElement(TimeInput, { value: d.end, onCommit: (m) => upd({ end: m }), label: "End" })), /* @__PURE__ */ React.createElement(Field, { label: "Length" }, /* @__PURE__ */ React.createElement("div", { className: "len" }, duration > 0 ? durLabel(duration) : "TBD"))), /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Length"), DURATIONS.map((m) => /* @__PURE__ */ React.createElement("button", { key: m, type: "button", className: "mini" + (duration === m ? " on" : ""), disabled: d.start == null, onClick: () => upd({ end: d.start + m }) }, durLabel(m))))) : /* @__PURE__ */ React.createElement("div", { className: "note-line" }, "Online asynchronous: no meeting days or times."), /* @__PURE__ */ React.createElement(Field, { label: "Room" }, /* @__PURE__ */ React.createElement(Combo, { kind: "rooms", value: d.room, placeholder: "TBD", onChange: (x) => upd({ room: x }), onCommit: (x) => upd({ room: normRoom(x) }) })), rooms ? /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Free then"), rooms.length ? rooms.slice(0, 14).map((x) => /* @__PURE__ */ React.createElement("button", { key: x, type: "button", className: "mini" + (d.room === x ? " on" : ""), onClick: () => upd({ room: x }) }, x)) : /* @__PURE__ */ React.createElement("span", { className: "fhint" }, "No known room is free at this time")) : null, /* @__PURE__ */ React.createElement(Field, { label: "Instructor" }, /* @__PURE__ */ React.createElement(Combo, { kind: "instructors", value: d.name, placeholder: "TBD", onChange: (x) => upd({ name: x }), onCommit: (x) => upd({ name: x.trim() }) })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Course attribute"), /* @__PURE__ */ React.createElement("div", { className: "chips" }, allAttrs.map((a) => /* @__PURE__ */ React.createElement(Chip, { key: a, on: attrSet.has(a), onClick: () => toggleAttr(a) }, a)))), /* @__PURE__ */ React.createElement(Field, { label: "Combined with", hint: partners.length ? `Shares time and room with ${partners.map(labelOf).join(", ")}` : "Use the same tag on sections that meet together" }, /* @__PURE__ */ React.createElement(Combo, { kind: "combined", value: d.combined, placeholder: "TBD", onChange: (x) => upd({ combined: x.trim() }), onCommit: (x) => upd({ combined: x.trim() }) })), d.isNew ? /* @__PURE__ */ React.createElement("div", { className: "grid2" }, /* @__PURE__ */ React.createElement(Field, { label: "CR" }, /* @__PURE__ */ React.createElement("input", { className: "cell", inputMode: "decimal", value: d.cr, onChange: (e) => upd({ cr: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "HR" }, /* @__PURE__ */ React.createElement("input", { className: "cell", inputMode: "decimal", value: d.hr, onChange: (e) => upd({ hr: e.target.value }) }))) : null, /* @__PURE__ */ React.createElement(Field, { label: d.isNew ? "Note" : "Your note for the Registrar", wide: true }, /* @__PURE__ */ React.createElement("textarea", { className: "cell", rows: 2, value: d.note, placeholder: d.isNew ? "Optional" : "Added after the automatic change note", onChange: (e) => upd({ note: e.target.value }) })), d.origComments ? /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Registrar\u2019s original comment: ", d.origComments) : null, diffs.length ? /* @__PURE__ */ React.createElement("div", { className: "diffbox" }, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Changes from the proof"), diffs.map((x) => /* @__PURE__ */ React.createElement("div", { key: x.key, className: "diff" }, /* @__PURE__ */ React.createElement("b", null, x.label), /* @__PURE__ */ React.createElement("span", { className: "was" }, x.was), /* @__PURE__ */ React.createElement("span", { "aria-hidden": true }, "\u2192"), /* @__PURE__ */ React.createElement("span", { className: "now" }, x.now)))) : null, preview ? /* @__PURE__ */ React.createElement("div", { className: "preview" }, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Comment on export"), preview) : null, /* @__PURE__ */ React.createElement(Msgs, { list: msgs })), /* @__PURE__ */ React.createElement("footer", { className: "dfoot" }, /* @__PURE__ */ React.createElement("div", { className: "left" }, d.isNew && !isNewDraft ? /* @__PURE__ */ React.createElement("button", { className: "btn danger", onClick: () => onDelete(d.id) }, "Delete") : null, !d.isNew && d.orig ? /* @__PURE__ */ React.createElement(React.Fragment, null, d.status !== "C" ? /* @__PURE__ */ React.createElement("button", { className: "btn danger", onClick: () => upd({ status: "C" }) }, "Cancel section") : null, isChanged(d) ? /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setD(revertRow(d)) }, "Revert") : null) : null), /* @__PURE__ */ React.createElement("div", { className: "right" }, /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: onClose }, "Close"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: errs > 0 && d.status !== "C" && (!d.courseCode || !d.section), onClick: () => onSave(d, isNewDraft) }, errs ? "Save with issues" : "Save"))));
+  }, title: "Start time (HHMM), or 05xx for async" }, "Use ", sug) : null))), /* @__PURE__ */ React.createElement("div", { className: "row" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Status"), /* @__PURE__ */ React.createElement(Seg, { value: d.status, options: STATUSES.map((s) => ({ code: s.code, label: s.label })), onChange: (c) => upd({ status: c }) }))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Mode"), /* @__PURE__ */ React.createElement(Seg, { value: d.mode, options: MODES.map((m) => ({ ...m, short: m.code })), onChange: setMode }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, modeLabel(d.mode))), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Session"), /* @__PURE__ */ React.createElement(Seg, { value: d.session || "REG", options: SESSIONS.map((m) => ({ ...m, short: m.label })), onChange: (c) => upd({ session: c }) })), d.status === "S" ? /* @__PURE__ */ React.createElement(Field, { label: "Release plan", hint: "Standby sections hold their room and time but are not live. Name the wave they go live with, e.g. \u201CWave 2\u201D or \u201CJan 15\u201D." }, /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: d.release || "", placeholder: "e.g. Wave 2", onChange: (x) => upd({ release: x }), onCommit: (x) => upd({ release: x.trim() }) })) : null, d.mode !== "OA" ? /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Days"), /* @__PURE__ */ React.createElement("div", { className: "chips" }, DAYS.slice(0, 6).map((x) => /* @__PURE__ */ React.createElement(Chip, { key: x, on: dayset.has(x), onClick: () => toggleDay(x) }, DAY_NAME[x]))), /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, [["MW", "M/W"], ["TuTh", "Tu/Th"], ["M", "M"], ["Tu", "Tu"], ["W", "W"], ["Th", "Th"], ["F", "F"], ["Sa", "Sa"]].map(([v, l]) => /* @__PURE__ */ React.createElement("button", { key: v, type: "button", className: "mini", onClick: () => upd({ days: v }) }, l)))), /* @__PURE__ */ React.createElement("div", { className: "grid3" }, /* @__PURE__ */ React.createElement(Field, { label: "Start" }, /* @__PURE__ */ React.createElement(TimeInput, { value: d.start, onCommit: setStart, label: "Start" })), /* @__PURE__ */ React.createElement(Field, { label: "End" }, /* @__PURE__ */ React.createElement(TimeInput, { value: d.end, onCommit: (m) => upd({ end: m }), label: "End" })), /* @__PURE__ */ React.createElement(Field, { label: "Length" }, /* @__PURE__ */ React.createElement("div", { className: "len" }, duration > 0 ? durLabel(duration) : "TBD"))), /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Length"), DURATIONS.map((m) => /* @__PURE__ */ React.createElement("button", { key: m, type: "button", className: "mini" + (duration === m ? " on" : ""), disabled: d.start == null, onClick: () => upd({ end: d.start + m }) }, durLabel(m))))) : /* @__PURE__ */ React.createElement("div", { className: "note-line" }, "Online asynchronous: no meeting days or times."), /* @__PURE__ */ React.createElement(Field, { label: "Room" }, /* @__PURE__ */ React.createElement(Combo, { kind: "rooms", value: d.room, placeholder: "TBD", onChange: (x) => upd({ room: x }), onCommit: (x) => upd({ room: normRoom(x) }) })), rooms ? /* @__PURE__ */ React.createElement("div", { className: "chips tight" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Free then"), rooms.length ? rooms.slice(0, 14).map((x) => /* @__PURE__ */ React.createElement("button", { key: x, type: "button", className: "mini" + (d.room === x ? " on" : ""), onClick: () => upd({ room: x }) }, x)) : /* @__PURE__ */ React.createElement("span", { className: "fhint" }, "No known room is free at this time")) : null, /* @__PURE__ */ React.createElement(Field, { label: "Instructor" }, /* @__PURE__ */ React.createElement(Combo, { kind: "instructors", value: d.name, placeholder: "TBD", onChange: (x) => upd({ name: x }), onCommit: (x) => upd({ name: x.trim() }) })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Course attribute"), /* @__PURE__ */ React.createElement("div", { className: "chips" }, allAttrs.map((a) => /* @__PURE__ */ React.createElement(Chip, { key: a, on: attrSet.has(a), onClick: () => toggleAttr(a) }, a)))), /* @__PURE__ */ React.createElement(Field, { label: "Combined with", hint: partners.length ? `Shares time and room with ${partners.map(labelOf).join(", ")}` : "Use the same tag on sections that meet together" }, /* @__PURE__ */ React.createElement(Combo, { kind: "combined", value: d.combined, placeholder: "TBD", onChange: (x) => upd({ combined: x.trim() }), onCommit: (x) => upd({ combined: x.trim() }) })), d.isNew ? /* @__PURE__ */ React.createElement("div", { className: "grid2" }, /* @__PURE__ */ React.createElement(Field, { label: "CR" }, /* @__PURE__ */ React.createElement("input", { className: "cell", inputMode: "decimal", value: d.cr, onChange: (e) => upd({ cr: e.target.value }) })), /* @__PURE__ */ React.createElement(Field, { label: "HR" }, /* @__PURE__ */ React.createElement("input", { className: "cell", inputMode: "decimal", value: d.hr, onChange: (e) => upd({ hr: e.target.value }) }))) : null, /* @__PURE__ */ React.createElement(Field, { label: d.isNew ? "Note" : "Your note for the Registrar", wide: true }, /* @__PURE__ */ React.createElement("textarea", { className: "cell", rows: 2, value: d.note, placeholder: d.isNew ? "Optional" : "Added after the automatic change note", onChange: (e) => upd({ note: e.target.value }) })), d.origComments ? /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Registrar\u2019s original comment: ", d.origComments) : null, diffs.length ? /* @__PURE__ */ React.createElement("div", { className: "diffbox" }, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Changes from the proof"), diffs.map((x) => /* @__PURE__ */ React.createElement("div", { key: x.key, className: "diff" }, /* @__PURE__ */ React.createElement("b", null, x.label), /* @__PURE__ */ React.createElement("span", { className: "was" }, x.was), /* @__PURE__ */ React.createElement("span", { "aria-hidden": true }, "\u2192"), /* @__PURE__ */ React.createElement("span", { className: "now" }, x.now)))) : null, preview ? /* @__PURE__ */ React.createElement("div", { className: "preview" }, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Comment on export"), preview) : null, /* @__PURE__ */ React.createElement(Msgs, { list: msgs })), /* @__PURE__ */ React.createElement("footer", { className: "dfoot" }, /* @__PURE__ */ React.createElement("div", { className: "left" }, d.isNew && !isNewDraft ? /* @__PURE__ */ React.createElement("button", { className: "btn danger", onClick: () => onDelete(d.id) }, "Delete") : null, !d.isNew && d.orig ? /* @__PURE__ */ React.createElement(React.Fragment, null, d.status !== "C" ? /* @__PURE__ */ React.createElement("button", { className: "btn danger", onClick: () => upd({ status: "C" }) }, "Cancel section") : null, isChanged(d) ? /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setD(revertRow(d)) }, "Revert") : null) : null), /* @__PURE__ */ React.createElement("div", { className: "right" }, /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: onClose }, "Close"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: errs > 0 && d.status !== "C" && (!d.courseCode || !d.section), onClick: () => onSave(d, isNewDraft) }, errs ? "Save with issues" : "Save"))));
 }
 const HOUR_H = 58, CAL_START = 8 * 60, CAL_END = 22 * 60;
 const CAL_DAYS = ["M", "Tu", "W", "Th", "F", "Sa"];
@@ -1175,7 +1239,9 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
             title: `${labelOf(r)}
 ${whenOf(r)}
 Instructor: ${r.name || "TBD"}
-Room: ${r.room || "TBD"}`,
+Room: ${r.room || "TBD"}
+Mode: ${modeLabel(r.mode)}
+Session: ${sessionLabel(r.session)}`,
             onDragStart: (e) => {
               const top = e.currentTarget.getBoundingClientRect().top;
               drag.current = { id: r.id, from: d, start: r.start, end: r.end, grab: (e.clientY - top) / HOUR_H * 60 };
@@ -1196,7 +1262,7 @@ Room: ${r.room || "TBD"}`,
             }
           },
           /* @__PURE__ */ React.createElement("span", { className: "b1" }, r.courseCode, /* @__PURE__ */ React.createElement("i", null, "-", r.section)),
-          /* @__PURE__ */ React.createElement("span", { className: "b2" }, fmt12(r.start).replace(" ", ""), "\u2013", fmt12(r.end).replace(" ", "")),
+          /* @__PURE__ */ React.createElement("span", { className: "b2" }, fmt12(r.start).replace(" ", ""), "\u2013", fmt12(r.end).replace(" ", ""), r.mode !== "P" && r.mode !== "OS" ? /* @__PURE__ */ React.createElement("i", { className: "mt" }, r.mode) : null, (r.session || "REG") !== "REG" ? /* @__PURE__ */ React.createElement("i", { className: "mt" }, r.session) : null),
           (end - start) / 60 * HOUR_H >= 46 ? /* @__PURE__ */ React.createElement("span", { className: "b3" + (r.name ? "" : " tbd") }, r.name || "TBD") : null,
           (end - start) / 60 * HOUR_H >= 62 ? /* @__PURE__ */ React.createElement("span", { className: "b4" + (r.room ? "" : " tbd") }, r.room || "TBD") : null,
           r.status === "S" ? /* @__PURE__ */ React.createElement("em", { className: "tag sbt" }, "STANDBY") : r.isNew ? /* @__PURE__ */ React.createElement("em", { className: "tag new" }, "NEW") : isChanged(r) ? /* @__PURE__ */ React.createElement("em", { className: "tag mod" }, "EDITED") : null
@@ -1212,14 +1278,14 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, r
     if (flash && flashRef.current) flashRef.current.scrollIntoView({ block: "center", behavior: "smooth" });
   }, [flash]);
   if (!sorted.length) return /* @__PURE__ */ React.createElement("div", { className: "empty" }, emptyText || "No sections match these filters.", onAddRow ? /* @__PURE__ */ React.createElement("div", { style: { marginTop: 10 } }, /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => onAddRow(null) }, "+ ", addLabel || "Add row")) : null);
-  return /* @__PURE__ */ React.createElement("div", { className: "gridwrap" }, /* @__PURE__ */ React.createElement("table", { className: "sg" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Stat"), /* @__PURE__ */ React.createElement("th", null, "Course"), /* @__PURE__ */ React.createElement("th", null, "Sec"), /* @__PURE__ */ React.createElement("th", null, "Days"), /* @__PURE__ */ React.createElement("th", null, "Start"), /* @__PURE__ */ React.createElement("th", null, "End"), /* @__PURE__ */ React.createElement("th", null, "Room"), /* @__PURE__ */ React.createElement("th", null, "Mode"), /* @__PURE__ */ React.createElement("th", null, "Attr"), /* @__PURE__ */ React.createElement("th", null, "Instructor"), /* @__PURE__ */ React.createElement("th", null, "Combined"), /* @__PURE__ */ React.createElement("th", null, "Release"), /* @__PURE__ */ React.createElement("th", null, "CR/HR"), /* @__PURE__ */ React.createElement("th", null, "Note"), /* @__PURE__ */ React.createElement("th", null))), /* @__PURE__ */ React.createElement("tbody", null, sorted.map((r) => {
+  return /* @__PURE__ */ React.createElement("div", { className: "gridwrap" }, /* @__PURE__ */ React.createElement("table", { className: "sg" }, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Stat"), /* @__PURE__ */ React.createElement("th", null, "Course"), /* @__PURE__ */ React.createElement("th", null, "Sec"), /* @__PURE__ */ React.createElement("th", null, "Days"), /* @__PURE__ */ React.createElement("th", null, "Start"), /* @__PURE__ */ React.createElement("th", null, "End"), /* @__PURE__ */ React.createElement("th", null, "Room"), /* @__PURE__ */ React.createElement("th", null, "Mode"), /* @__PURE__ */ React.createElement("th", null, "Session"), /* @__PURE__ */ React.createElement("th", null, "Attr"), /* @__PURE__ */ React.createElement("th", null, "Instructor"), /* @__PURE__ */ React.createElement("th", null, "Combined"), /* @__PURE__ */ React.createElement("th", null, "Release"), /* @__PURE__ */ React.createElement("th", null, "CR/HR"), /* @__PURE__ */ React.createElement("th", null, "Note"), /* @__PURE__ */ React.createElement("th", null))), /* @__PURE__ */ React.createElement("tbody", null, sorted.map((r) => {
     const iss = issues.get(r.id);
     const ch = new Set(changedFields(r));
     const cls = (k) => ch.has(k) ? "chg" : "";
     return /* @__PURE__ */ React.createElement(React.Fragment, { key: r.id }, /* @__PURE__ */ React.createElement("tr", { ref: flash === r.id ? flashRef : null, className: (flash === r.id ? "flash " : "") + (r.status === "C" ? "cx " : "") + (worst(iss) ? "has-" + worst(iss) + " " : "") + (selected === r.id ? "sel" : "") }, /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "cell sel-s " + cls("status"), value: r.status, onChange: (e) => onPatch(r.id, { status: e.target.value }), "aria-label": "Status" }, STATUSES.map((s) => /* @__PURE__ */ React.createElement("option", { key: s.code, value: s.code }, s.code)))), /* @__PURE__ */ React.createElement("td", { className: "cc" }, /* @__PURE__ */ React.createElement("span", { className: "dot", style: { background: colors[r.courseCode] || "#667" } }), r.isNew ? /* @__PURE__ */ React.createElement(Combo, { kind: "courses", upper: true, placeholder: "Course", value: r.courseCode, onCommit: (v) => onPatch(r.id, { courseCode: normCourse(v) }), width: 92 }) : /* @__PURE__ */ React.createElement("button", { className: "link", onClick: () => onOpen(r.id) }, r.courseCode)), /* @__PURE__ */ React.createElement("td", null, r.isNew ? /* @__PURE__ */ React.createElement(CommitInput, { value: r.section, placeholder: "Sec", onCommit: (v) => onPatch(r.id, { section: v.trim() }), width: 56 }) : /* @__PURE__ */ React.createElement("span", { className: "mono" }, r.section)), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { className: cls("days"), value: r.days, placeholder: "TBD", width: 62, title: "e.g. TuTh, MW, F", onCommit: (v) => {
       const p = parseDays(v);
       if (p.ok) onPatch(r.id, { days: p.days });
-    } })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("start"), value: r.start, label: "Start", onCommit: (m) => onPatch(r.id, { start: m, ...m != null && r.end != null && r.end <= m ? { end: m + 75 } : {} }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("end"), value: r.end, label: "End", onCommit: (m) => onPatch(r.id, { end: m }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "rooms", className: cls("room"), value: r.room, width: 104, onCommit: (v) => onPatch(r.id, { room: normRoom(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "cell " + cls("mode"), value: r.mode, onChange: (e) => onPatch(r.id, { mode: e.target.value }), "aria-label": "Mode" }, MODES.map((m) => /* @__PURE__ */ React.createElement("option", { key: m.code }, m.code)))), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { className: cls("attr"), value: r.attr, placeholder: "TBD", width: 96, upper: true, onCommit: (v) => onPatch(r.id, { attr: normAttr(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "instructors", className: cls("name"), value: r.name, width: 140, onCommit: (v) => onPatch(r.id, { name: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "combined", className: cls("combined"), value: r.combined, width: 120, onCommit: (v) => onPatch(r.id, { combined: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, r.status === "S" ? /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: r.release || "", width: 100, placeholder: "Wave", onCommit: (v) => onPatch(r.id, { release: v.trim() }) }) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, r.isNew ? /* @__PURE__ */ React.createElement("span", { className: "crhr" }, /* @__PURE__ */ React.createElement(CommitInput, { value: r.cr, placeholder: "TBD", width: 44, onCommit: (v) => onPatch(r.id, { cr: v.trim() }) }), /* @__PURE__ */ React.createElement(CommitInput, { value: r.hr, placeholder: "TBD", width: 44, onCommit: (v) => onPatch(r.id, { hr: v.trim() }) })) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { value: r.note, width: 130, placeholder: isChanged(r) ? "add a note" : "", onCommit: (v) => onPatch(r.id, { note: v }) })), /* @__PURE__ */ React.createElement("td", { className: "acts" }, /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Edit details", "aria-label": "Edit details", onClick: () => onOpen(r.id) }, "\u270E"), onAddRow ? /* @__PURE__ */ React.createElement("button", { className: "icon plus", title: "Add a row below, copied from this one", "aria-label": "Add row below", onClick: () => onAddRow(r.id) }, "+") : null, !r.isNew && isChanged(r) && onRevert ? /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Revert to proof", "aria-label": "Revert", onClick: () => onRevert(r.id) }, "\u21BA") : null, onRemove && !(!r.isNew && r.status === "C" && removeTitle(r).startsWith("Cancel")) ? /* @__PURE__ */ React.createElement("button", { className: "icon x", title: removeTitle(r), "aria-label": removeTitle(r), onClick: () => onRemove(r) }, "\u2715") : null)), iss || showExport && exportComment(r, autoOn) ? /* @__PURE__ */ React.createElement("tr", { className: "msgrow" }, /* @__PURE__ */ React.createElement("td", { colSpan: 15 }, showExport && exportComment(r, autoOn) ? /* @__PURE__ */ React.createElement("div", { className: "exp" }, /* @__PURE__ */ React.createElement("b", null, "Comment on export"), " ", exportComment(r, autoOn)) : null, /* @__PURE__ */ React.createElement(Msgs, { list: iss }))) : null);
+    } })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("start"), value: r.start, label: "Start", onCommit: (m) => onPatch(r.id, { start: m, ...m != null && r.end != null && r.end <= m ? { end: m + 75 } : {} }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(TimeInput, { cls: cls("end"), value: r.end, label: "End", onCommit: (m) => onPatch(r.id, { end: m }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "rooms", className: cls("room"), value: r.room, width: 104, onCommit: (v) => onPatch(r.id, { room: normRoom(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "cell " + cls("mode"), value: r.mode, onChange: (e) => onPatch(r.id, { mode: e.target.value }), "aria-label": "Mode" }, MODES.map((m) => /* @__PURE__ */ React.createElement("option", { key: m.code, value: m.code, title: m.label }, m.code)))), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("select", { className: "cell " + cls("session"), value: r.session || "REG", onChange: (e) => onPatch(r.id, { session: e.target.value }), "aria-label": "Session" }, SESSIONS.map((m) => /* @__PURE__ */ React.createElement("option", { key: m.code, value: m.code, title: m.label }, m.code)))), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { className: cls("attr"), value: r.attr, placeholder: "TBD", width: 96, upper: true, onCommit: (v) => onPatch(r.id, { attr: normAttr(v) }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "instructors", className: cls("name"), value: r.name, width: 140, onCommit: (v) => onPatch(r.id, { name: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(Combo, { kind: "combined", className: cls("combined"), value: r.combined, width: 120, onCommit: (v) => onPatch(r.id, { combined: v.trim() }) })), /* @__PURE__ */ React.createElement("td", null, r.status === "S" ? /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: r.release || "", width: 100, placeholder: "Wave", onCommit: (v) => onPatch(r.id, { release: v.trim() }) }) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, r.isNew ? /* @__PURE__ */ React.createElement("span", { className: "crhr" }, /* @__PURE__ */ React.createElement(CommitInput, { value: r.cr, placeholder: "TBD", width: 44, onCommit: (v) => onPatch(r.id, { cr: v.trim() }) }), /* @__PURE__ */ React.createElement(CommitInput, { value: r.hr, placeholder: "TBD", width: 44, onCommit: (v) => onPatch(r.id, { hr: v.trim() }) })) : /* @__PURE__ */ React.createElement("span", { className: "muted" }, "\u2014")), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement(CommitInput, { value: r.note, width: 130, placeholder: isChanged(r) ? "add a note" : "", onCommit: (v) => onPatch(r.id, { note: v }) })), /* @__PURE__ */ React.createElement("td", { className: "acts" }, /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Edit details", "aria-label": "Edit details", onClick: () => onOpen(r.id) }, "\u270E"), onAddRow ? /* @__PURE__ */ React.createElement("button", { className: "icon plus", title: "Add a row below, copied from this one", "aria-label": "Add row below", onClick: () => onAddRow(r.id) }, "+") : null, !r.isNew && isChanged(r) && onRevert ? /* @__PURE__ */ React.createElement("button", { className: "icon", title: "Revert to proof", "aria-label": "Revert", onClick: () => onRevert(r.id) }, "\u21BA") : null, onRemove && !(!r.isNew && r.status === "C" && removeTitle(r).startsWith("Cancel")) ? /* @__PURE__ */ React.createElement("button", { className: "icon x", title: removeTitle(r), "aria-label": removeTitle(r), onClick: () => onRemove(r) }, "\u2715") : null)), iss || showExport && exportComment(r, autoOn) ? /* @__PURE__ */ React.createElement("tr", { className: "msgrow" }, /* @__PURE__ */ React.createElement("td", { colSpan: 16 }, showExport && exportComment(r, autoOn) ? /* @__PURE__ */ React.createElement("div", { className: "exp" }, /* @__PURE__ */ React.createElement("b", null, "Comment on export"), " ", exportComment(r, autoOn)) : null, /* @__PURE__ */ React.createElement(Msgs, { list: iss }))) : null);
   }))), onAddRow ? /* @__PURE__ */ React.createElement("div", { className: "gridfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => onAddRow(null) }, "+ ", addLabel || "Add row")) : null);
 }
 function RuleValue({ rule, attrOptions, onChange }) {
@@ -1395,6 +1461,7 @@ function App() {
   const [store, setStore] = useState({ db: null, uid: null });
   const [err, setErr] = useState("");
   const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
+  applyLists(settings.modes, settings.sessions);
   const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [] });
   const [showSettings, setShowSettings] = useState(false);
   const [focusDay, setFocusDay] = useState(null);
@@ -1452,7 +1519,8 @@ function App() {
       if (dead) return;
       setTpl(tplBuf);
       if (saved && saved.rows && saved.rows.length) {
-        hist.reset({ rows: saved.rows, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
+        const fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
+        hist.reset({ rows: fixed, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
         if (saved.term) setTerm(saved.term);
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
@@ -1833,7 +1901,7 @@ function App() {
         setShowSettings(false);
       } }, "Done")
     },
-    /* @__PURE__ */ React.createElement("div", { className: "sform" }, /* @__PURE__ */ React.createElement(Field, { label: "Department name" }, /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value), placeholder: "Printed on the Additions worksheet" })), /* @__PURE__ */ React.createElement(Field, { label: "Term" }, /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value), placeholder: "e.g. Fall 2027" })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Your program acronyms"), /* @__PURE__ */ React.createElement(TagEditor, { values: settings.programs, onChange: (v) => setSettings((s) => ({ ...s, programs: v })), placeholder: "Type an acronym, press Enter", suggestions: Object.keys(allProgs).sort() }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "These are shown by default and listed first. Other programs in the proof stay available as filters.")), /* @__PURE__ */ React.createElement("label", { className: "toggle tbdset" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: !!settings.tbdExport, onChange: (e) => setSettings((s) => ({ ...s, tbdExport: e.target.checked })) }), " Write \u201CTBD\u201D in empty instructor, room and day/time cells when exporting"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Course attributes"), /* @__PURE__ */ React.createElement(TagEditor, { values: settings.attrs, onChange: (v) => setSettings((s) => ({ ...s, attrs: v })), placeholder: "Add an attribute, e.g. ZTC" }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Offered as chips when editing a section. Attributes already in the proof are always included.")))
+    /* @__PURE__ */ React.createElement("div", { className: "sform" }, /* @__PURE__ */ React.createElement(Field, { label: "Department name" }, /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value), placeholder: "Printed on the Additions worksheet" })), /* @__PURE__ */ React.createElement(Field, { label: "Term" }, /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value), placeholder: "e.g. Fall 2027" })), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Your program acronyms"), /* @__PURE__ */ React.createElement(TagEditor, { values: settings.programs, onChange: (v) => setSettings((s) => ({ ...s, programs: v })), placeholder: "Type an acronym, press Enter", suggestions: Object.keys(allProgs).sort() }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "These are shown by default and listed first. Other programs in the proof stay available as filters.")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Instruction modes"), /* @__PURE__ */ React.createElement(CodeList, { items: settings.modes || DEFAULT_MODES, locked: ["P", "OA"], onChange: (v) => setSettings((s) => ({ ...s, modes: v })) }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Codes match the Registrar\u2019s Mode column. \u201COA\u201D is treated as having no meeting time; codes starting with H are hybrid and need a room.")), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Session lengths"), /* @__PURE__ */ React.createElement(CodeList, { items: settings.sessions || DEFAULT_SESSIONS, locked: ["REG"], onChange: (v) => setSettings((s) => ({ ...s, sessions: v })) }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Express sessions are listed in the Additions worksheet\u2019s Special Section Description and in the annotated proof\u2019s Comments.")), /* @__PURE__ */ React.createElement("label", { className: "toggle tbdset" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: !!settings.tbdExport, onChange: (e) => setSettings((s) => ({ ...s, tbdExport: e.target.checked })) }), " Write \u201CTBD\u201D in empty instructor, room and day/time cells when exporting"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("div", { className: "flabel" }, "Course attributes"), /* @__PURE__ */ React.createElement(TagEditor, { values: settings.attrs, onChange: (v) => setSettings((s) => ({ ...s, attrs: v })), placeholder: "Add an attribute, e.g. ZTC" }), /* @__PURE__ */ React.createElement("div", { className: "fhint" }, "Offered as chips when editing a section. Attributes already in the proof are always included.")))
   ) : null, modal ? /* @__PURE__ */ React.createElement(
     Modal,
     {

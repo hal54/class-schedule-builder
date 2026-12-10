@@ -5,11 +5,38 @@ const { useState, useEffect, useMemo, useRef, useCallback } = React;
 
 const DAYS = ["M", "Tu", "W", "Th", "F", "Sa", "Su"];
 const DAY_NAME = { M: "Mon", Tu: "Tue", W: "Wed", Th: "Thu", F: "Fri", Sa: "Sat", Su: "Sun" };
-const MODES = [
+const DEFAULT_MODES = [
   { code: "P", label: "In person" },
   { code: "OS", label: "Online sync" },
   { code: "OA", label: "Online async" },
+  { code: "HY", label: "Hybrid: in person + async" },
+  { code: "HS", label: "Hybrid: in person + sync" },
 ];
+const DEFAULT_SESSIONS = [
+  { code: "REG", label: "Regular" },
+  { code: "7W", label: "7-week express" },
+  { code: "8W", label: "8-week express" },
+];
+/* Live lists, replaced from Settings (mutated in place so every component sees them). */
+const MODES = DEFAULT_MODES.map((m) => ({ ...m }));
+const SESSIONS = DEFAULT_SESSIONS.map((m) => ({ ...m }));
+function applyLists(modes, sessions) {
+  const mm = (modes && modes.length ? modes : DEFAULT_MODES), ss = (sessions && sessions.length ? sessions : DEFAULT_SESSIONS);
+  MODES.length = 0; mm.forEach((m) => MODES.push({ ...m }));
+  SESSIONS.length = 0; ss.forEach((m) => SESSIONS.push({ ...m }));
+}
+const modeLabel = (c) => (MODES.find((m) => m.code === c) || { label: c }).label;
+const sessionLabel = (c) => (SESSIONS.find((m) => m.code === (c || "REG")) || { label: c || "Regular" }).label;
+const isHybrid = (c) => /^H/i.test(c || "");
+function normSession(s) {
+  const t = String(s || "").trim().toLowerCase();
+  if (!t) return "REG";
+  const exact = SESSIONS.find((x) => x.code.toLowerCase() === t || x.label.toLowerCase() === t);
+  if (exact) return exact.code;
+  if (/^7/.test(t)) return (SESSIONS.find((x) => /^7/.test(x.code)) || { code: "7W" }).code;
+  if (/^8/.test(t)) return (SESSIONS.find((x) => /^8/.test(x.code)) || { code: "8W" }).code;
+  return "REG";
+}
 const STATUSES = [
   { code: "A", label: "A · Active" },
   { code: "S", label: "S · Standby" },
@@ -18,10 +45,10 @@ const STATUSES = [
 const BASE_ATTRS = ["OERS", "WRIC", "HON", "WI", "ZTC"];
 const DURATIONS = [75, 100, 135, 165, 220];
 const TIME_FMT = "[$-409]h:mm\\ AM/PM;@";
-const TRACKED = ["status", "combined", "room", "days", "start", "end", "mode", "attr", "name"];
+const TRACKED = ["status", "combined", "room", "days", "start", "end", "mode", "session", "attr", "name"];
 const FIELD_LABEL = {
   status: "Status", combined: "Combined", room: "Room", days: "Days", start: "Start", end: "End",
-  mode: "Mode", attr: "Attribute", name: "Name",
+  mode: "Mode", session: "Session", attr: "Attribute", name: "Name",
 };
 const PALETTE = [
   "#6d5bd0", "#1b86c8", "#c93d8a", "#2b9a5b", "#d38a14", "#d9573a",
@@ -113,6 +140,8 @@ const attrKey = (s) => normAttr(s).split("/").filter(Boolean).sort().join("/");
 function normMode(s) {
   const t = String(s || "").trim().toLowerCase().replace(/[^a-z]/g, "");
   if (!t) return "P";
+  if (["hy", "hybrid", "h", "hybridasync", "hybridasynchronous"].includes(t)) return "HY";
+  if (["hs", "hybridsync", "hybridsynchronous"].includes(t)) return "HS";
   if (["p", "inperson", "faceToFace".toLowerCase(), "ftf", "f2f"].includes(t)) return "P";
   if (["os", "onlinesynchronous", "onlinesync", "synchronous", "sync"].includes(t)) return "OS";
   if (["oa", "onlineasynchronous", "onlineasync", "asynchronous", "async"].includes(t)) return "OA";
@@ -133,7 +162,7 @@ function snapshot(r) {
 function blankRow(over) {
   return {
     id: uid(), src: null, isNew: true, status: "A", combined: "", courseCode: "", section: "",
-    room: "", days: "", start: null, end: null, mode: "P", attr: "", name: "", note: "",
+    room: "", days: "", start: null, end: null, mode: "P", session: "REG", attr: "", name: "", note: "",
     cr: "", hr: "", release: "", origComments: "", orig: null, ...over,
   };
 }
@@ -146,6 +175,7 @@ function whenOf(r) {
 
 function sameField(k, a, b) {
   if (k === "attr") return attrKey(a) === attrKey(b);
+  if (k === "session") return (a || "REG") === (b || "REG");
   if (k === "start" || k === "end") return (a == null ? null : a) === (b == null ? null : b);
   return String(a || "").trim() === String(b || "").trim();
 }
@@ -167,6 +197,7 @@ function autoNote(r) {
   }
   if (ch.includes("room")) p.push(`Change room to ${r.room || "TBA"} (was ${r.orig.room || "none"})`);
   if (ch.includes("mode")) p.push(`Change mode to ${r.mode} (was ${r.orig.mode})`);
+  if (ch.includes("session")) p.push(`Change session to ${sessionLabel(r.session)} (was ${sessionLabel(r.orig.session)})`);
   if (ch.includes("attr")) p.push(`Change attribute to ${r.attr || "none"} (was ${r.orig.attr || "none"})`);
   return p.join("; ");
 }
@@ -183,7 +214,8 @@ const FIELD_SHOW = {
   name: (v) => v || "none",
   combined: (v) => v || "none",
   status: (v) => v || "none",
-  mode: (v) => v || "none",
+  mode: (v) => (v ? v + " · " + modeLabel(v) : "none"),
+  session: (v) => sessionLabel(v),
 };
 function diffList(r) {
   return changedFields(r).map((k) => ({ key: k, label: FIELD_LABEL[k], was: FIELD_SHOW[k](r.orig[k]), now: FIELD_SHOW[k](r[k]) }));
@@ -240,6 +272,7 @@ function validateRow(r, others) {
       add("err", "instr", `${r.name} is also teaching ${labelOf(o)} (${whenOf(o)})`);
     }
   }
+  if (isHybrid(r.mode) && !physicalRoom(r.room)) add("warn", "mode", "Hybrid sections meet in person: add a room");
   if (r.isNew && (!String(r.cr).trim() || !String(r.hr).trim())) add("warn", "crhr", "Add CR and HR for the Additions worksheet");
   return out;
 }
@@ -350,7 +383,8 @@ const FILTER_FIELDS = [
   { k: "start", label: "Start time", type: "time", get: (r) => r.start },
   { k: "end", label: "End time", type: "time", get: (r) => r.end },
   { k: "status", label: "Status", type: "enum", options: [["A", "A · Active"], ["S", "S · Standby"], ["C", "C · Cancel"]], get: (r) => r.status },
-  { k: "mode", label: "Mode", type: "enum", options: [["P", "In person"], ["OS", "Online sync"], ["OA", "Online async"]], get: (r) => r.mode },
+  { k: "mode", label: "Mode", type: "enum", get options() { return MODES.map((m) => [m.code, m.label]); }, get: (r) => r.mode },
+  { k: "session", label: "Session", type: "enum", get options() { return SESSIONS.map((m) => [m.code, m.label]); }, get: (r) => r.session || "REG" },
   { k: "attr", label: "Attribute", type: "set", options: null, get: (r) => r.attr.split("/").filter(Boolean) },
   { k: "combined", label: "Combined", type: "text", vocab: "combined", get: (r) => r.combined },
   { k: "release", label: "Release", type: "text", vocab: "releases", get: (r) => r.release || "" },

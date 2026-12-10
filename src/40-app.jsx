@@ -28,6 +28,7 @@ function App() {
   const [store, setStore] = useState({ db: null, uid: null });
   const [err, setErr] = useState("");
   const [settings, setSettings] = useState({ programs: [], attrs: BASE_ATTRS, configured: false });
+  applyLists(settings.modes, settings.sessions);
   const [vocabExtra, setVocabExtra] = useState({ rooms: [], instructors: [], courses: [], combined: [], releases: [], programs: [] });
   const [showSettings, setShowSettings] = useState(false);
   const [focusDay, setFocusDay] = useState(null);
@@ -76,7 +77,8 @@ function App() {
       if (dead) return;
       setTpl(tplBuf);
       if (saved && saved.rows && saved.rows.length) {
-        hist.reset({ rows: saved.rows, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
+        const fixed = saved.rows.map((r) => ({ ...r, session: r.session || "REG", orig: r.orig ? { ...r.orig, session: r.orig.session || "REG" } : null }));
+        hist.reset({ rows: fixed, proofBuf: saved.proofB64 ? unb64(saved.proofB64) : null, proofName: saved.proofName || "" });
         if (saved.term) setTerm(saved.term);
         if (saved.dept != null) setDept(saved.dept);
         if (saved.autoOn != null) setAutoOn(saved.autoOn);
@@ -392,6 +394,12 @@ function App() {
             <div><div className="flabel">Your program acronyms</div>
               <TagEditor values={settings.programs} onChange={(v) => setSettings((s) => ({ ...s, programs: v }))} placeholder="Type an acronym, press Enter" suggestions={Object.keys(allProgs).sort()} />
               <div className="fhint">These are shown by default and listed first. Other programs in the proof stay available as filters.</div></div>
+            <div><div className="flabel">Instruction modes</div>
+              <CodeList items={settings.modes || DEFAULT_MODES} locked={["P", "OA"]} onChange={(v) => setSettings((s) => ({ ...s, modes: v }))} />
+              <div className="fhint">Codes match the Registrar’s Mode column. “OA” is treated as having no meeting time; codes starting with H are hybrid and need a room.</div></div>
+            <div><div className="flabel">Session lengths</div>
+              <CodeList items={settings.sessions || DEFAULT_SESSIONS} locked={["REG"]} onChange={(v) => setSettings((s) => ({ ...s, sessions: v }))} />
+              <div className="fhint">Express sessions are listed in the Additions worksheet’s Special Section Description and in the annotated proof’s Comments.</div></div>
             <label className="toggle tbdset"><input type="checkbox" checked={!!settings.tbdExport} onChange={(e) => setSettings((s) => ({ ...s, tbdExport: e.target.checked }))} /> Write “TBD” in empty instructor, room and day/time cells when exporting</label>
             <div><div className="flabel">Course attributes</div>
               <TagEditor values={settings.attrs} onChange={(v) => setSettings((s) => ({ ...s, attrs: v }))} placeholder="Add an attribute, e.g. ZTC" />

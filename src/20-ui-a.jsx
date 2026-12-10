@@ -101,6 +101,32 @@ function TagEditor({ values, onChange, placeholder, suggestions }) {
   );
 }
 
+/* Editable list of code + label pairs (modes, sessions). */
+function CodeList({ items, onChange, locked }) {
+  const [c, setC] = useState(""), [l, setL] = useState("");
+  const add = () => {
+    const code = c.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code || items.some((x) => x.code === code)) return;
+    onChange([...items, { code, label: l.trim() || code }]); setC(""); setL("");
+  };
+  return (
+    <div className="codelist">
+      {items.map((x) => (
+        <div key={x.code} className="coderow">
+          <span className="code">{x.code}</span>
+          <CommitInput value={x.label} onCommit={(v) => onChange(items.map((y) => (y.code === x.code ? { ...y, label: v.trim() || x.code } : y)))} />
+          {locked.includes(x.code) ? <span className="icon" aria-hidden />
+            : <button type="button" className="icon x" aria-label={"Remove " + x.code} onClick={() => onChange(items.filter((y) => y.code !== x.code))}>✕</button>}
+        </div>))}
+      <div className="coderow">
+        <input className="cell code-in" value={c} placeholder="Code" onChange={(e) => setC(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <input className="cell" value={l} placeholder="Label" onChange={(e) => setL(e.target.value)} onKeyDown={(e) => e.key === "Enter" && add()} />
+        <button type="button" className="btn small" onClick={add}>Add</button>
+      </div>
+    </div>
+  );
+}
+
 function TimeInput({ value, onCommit, label, cls }) {
   return (
     <span className={"timewrap" + (value == null ? " isnull" : "")}>
@@ -218,7 +244,15 @@ function Drawer({ row, rows, isNewDraft, memory, attrList, onSave, onClose, onDe
         </div>
         <div className="row">
           <div><div className="flabel">Status</div><Seg value={d.status} options={STATUSES.map((s) => ({ code: s.code, label: s.label }))} onChange={(c) => upd({ status: c })} /></div>
-          <div><div className="flabel">Mode</div><Seg value={d.mode} options={MODES.map((m) => ({ ...m, short: m.code }))} onChange={setMode} /></div>
+        </div>
+        <div>
+          <div className="flabel">Mode</div>
+          <Seg value={d.mode} options={MODES.map((m) => ({ ...m, short: m.code }))} onChange={setMode} />
+          <div className="fhint">{modeLabel(d.mode)}</div>
+        </div>
+        <div>
+          <div className="flabel">Session</div>
+          <Seg value={d.session || "REG"} options={SESSIONS.map((m) => ({ ...m, short: m.label }))} onChange={(c) => upd({ session: c })} />
         </div>
         {d.status === "S" ? (
           <Field label="Release plan" hint="Standby sections hold their room and time but are not live. Name the wave they go live with, e.g. “Wave 2” or “Jan 15”.">

@@ -26,6 +26,8 @@ Made for the Media Arts and Technology Department at BMCC (CUNY) and shared for 
 
 Every calendar block shows its instructor and room, and any empty field reads “TBD”. In Settings you can also have exports write “TBD” into empty instructor, room and day/time cells (off by default, so blank cells stay blank).
 
+**Modes and sessions:** besides in person, online sync and online async, there are two hybrid modes (in person + async, in person + sync) and three session lengths (regular, 7-week express, 8-week express). Both lists are editable in Settings, so codes can match your Registrar’s. Hybrid and express details go into the Additions worksheet’s Special Section Description and the annotated proof’s Comments.
+
 Undo and redo (Ctrl+Z, Ctrl+Y) cover every edit.
 
 ## Privacy

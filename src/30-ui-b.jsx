@@ -65,7 +65,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
                     <button key={r.id + d} type="button" draggable
                       className={"blk" + (r.status === "C" ? " cx" : "") + (lv ? " " + lv : "") + (r.status === "S" ? " sb" : "")}
                       style={{ top: ((start - CAL_START) / 60) * HOUR_H, height: Math.max(20, ((end - start) / 60) * HOUR_H - 2), left: `calc(${lane * w}% + 2px)`, width: `calc(${w}% - 4px)`, "--c": colors[r.courseCode] || "#667" }}
-                      title={`${labelOf(r)}\n${whenOf(r)}\nInstructor: ${r.name || "TBD"}\nRoom: ${r.room || "TBD"}`}
+                      title={`${labelOf(r)}\n${whenOf(r)}\nInstructor: ${r.name || "TBD"}\nRoom: ${r.room || "TBD"}\nMode: ${modeLabel(r.mode)}\nSession: ${sessionLabel(r.session)}`}
                       onDragStart={(e) => {
                         const top = e.currentTarget.getBoundingClientRect().top;
                         drag.current = { id: r.id, from: d, start: r.start, end: r.end, grab: ((e.clientY - top) / HOUR_H) * 60 };
@@ -75,7 +75,7 @@ function CalendarView({ rows, issues, colors, onOpen, onMove, onCreate, focusDay
                       onDragEnd={(e) => { e.currentTarget.classList.remove("dragging"); drag.current = null; setHover(null); justDragged.current = true; setTimeout(() => (justDragged.current = false), 80); }}
                       onClick={(e) => { e.stopPropagation(); if (!justDragged.current) onOpen(r.id); }}>
                       <span className="b1">{r.courseCode}<i>-{r.section}</i></span>
-                      <span className="b2">{fmt12(r.start).replace(" ", "")}–{fmt12(r.end).replace(" ", "")}</span>
+                      <span className="b2">{fmt12(r.start).replace(" ", "")}–{fmt12(r.end).replace(" ", "")}{r.mode !== "P" && r.mode !== "OS" ? <i className="mt">{r.mode}</i> : null}{(r.session || "REG") !== "REG" ? <i className="mt">{r.session}</i> : null}</span>
                       {((end - start) / 60) * HOUR_H >= 46 ? <span className={"b3" + (r.name ? "" : " tbd")}>{r.name || "TBD"}</span> : null}
                       {((end - start) / 60) * HOUR_H >= 62 ? <span className={"b4" + (r.room ? "" : " tbd")}>{r.room || "TBD"}</span> : null}
                       {r.status === "S" ? <em className="tag sbt">STANDBY</em> : r.isNew ? <em className="tag new">NEW</em> : isChanged(r) ? <em className="tag mod">EDITED</em> : null}
@@ -114,7 +114,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, r
     <div className="gridwrap">
       <table className="sg">
         <thead><tr>
-          <th>Stat</th><th>Course</th><th>Sec</th><th>Days</th><th>Start</th><th>End</th><th>Room</th><th>Mode</th><th>Attr</th><th>Instructor</th><th>Combined</th><th>Release</th><th>CR/HR</th><th>Note</th><th />
+          <th>Stat</th><th>Course</th><th>Sec</th><th>Days</th><th>Start</th><th>End</th><th>Room</th><th>Mode</th><th>Session</th><th>Attr</th><th>Instructor</th><th>Combined</th><th>Release</th><th>CR/HR</th><th>Note</th><th />
         </tr></thead>
         <tbody>
           {sorted.map((r) => {
@@ -132,7 +132,8 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, r
                   <td><TimeInput cls={cls("start")} value={r.start} label="Start" onCommit={(m) => onPatch(r.id, { start: m, ...(m != null && r.end != null && r.end <= m ? { end: m + 75 } : {}) })} /></td>
                   <td><TimeInput cls={cls("end")} value={r.end} label="End" onCommit={(m) => onPatch(r.id, { end: m })} /></td>
                   <td><Combo kind="rooms" className={cls("room")} value={r.room} width={104} onCommit={(v) => onPatch(r.id, { room: normRoom(v) })} /></td>
-                  <td><select className={"cell " + cls("mode")} value={r.mode} onChange={(e) => onPatch(r.id, { mode: e.target.value })} aria-label="Mode">{MODES.map((m) => <option key={m.code}>{m.code}</option>)}</select></td>
+                  <td><select className={"cell " + cls("mode")} value={r.mode} onChange={(e) => onPatch(r.id, { mode: e.target.value })} aria-label="Mode">{MODES.map((m) => <option key={m.code} value={m.code} title={m.label}>{m.code}</option>)}</select></td>
+                  <td><select className={"cell " + cls("session")} value={r.session || "REG"} onChange={(e) => onPatch(r.id, { session: e.target.value })} aria-label="Session">{SESSIONS.map((m) => <option key={m.code} value={m.code} title={m.label}>{m.code}</option>)}</select></td>
                   <td><CommitInput className={cls("attr")} value={r.attr} placeholder="TBD" width={96} upper onCommit={(v) => onPatch(r.id, { attr: normAttr(v) })} /></td>
                   <td><Combo kind="instructors" className={cls("name")} value={r.name} width={140} onCommit={(v) => onPatch(r.id, { name: v.trim() })} /></td>
                   <td><Combo kind="combined" className={cls("combined")} value={r.combined} width={120} onCommit={(v) => onPatch(r.id, { combined: v.trim() })} /></td>
@@ -147,7 +148,7 @@ function GridView({ rows, issues, colors, onPatch, onOpen, onAddRow, onRemove, r
                   </td>
                 </tr>
                 {iss || (showExport && exportComment(r, autoOn)) ? (
-                  <tr className="msgrow"><td colSpan={15}>
+                  <tr className="msgrow"><td colSpan={16}>
                     {showExport && exportComment(r, autoOn) ? <div className="exp"><b>Comment on export</b> {exportComment(r, autoOn)}</div> : null}
                     <Msgs list={iss} />
                   </td></tr>) : null}

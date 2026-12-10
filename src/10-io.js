@@ -13,7 +13,7 @@ const cellText = (v) => {
 const HEAD_KEYS = {
   status: ["status"], combined: ["combined"], course: ["course"], room: ["room"],
   start: ["mtgstart", "start"], end: ["mtgend", "end"], days: ["days"], mode: ["mode"],
-  attr: ["crseattr", "attr", "attribute"], name: ["name", "instructor"], comments: ["comments", "comment"],
+  attr: ["crseattr", "attr", "attribute"], session: ["session", "sess"], name: ["name", "instructor"], comments: ["comments", "comment"],
 };
 function findHeader(ws) {
   for (let r = 1; r <= Math.min(ws.rowCount, 10); r++) {
@@ -40,6 +40,7 @@ function rowFromCells(get, srcRow) {
     days: parseDays(cellText(get("days"))).days,
     start: readTime(get("start")), end: readTime(get("end")),
     mode: normMode(cellText(get("mode"))),
+    session: normSession(cellText(get("session"))),
     attr: normAttr(cellText(get("attr"))),
     name: cellText(get("name")),
     origComments: cellText(get("comments")),
@@ -98,6 +99,14 @@ const dayTimeText = (r) => {
 };
 const toBuffer = (b) => (b instanceof ArrayBuffer ? b : b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
 
+/* "Special Section Description": attributes, then anything non-standard about mode or session. */
+function specialDesc(r) {
+  const parts = [r.attr];
+  if (isHybrid(r.mode)) parts.push(modeLabel(r.mode));
+  if ((r.session || "REG") !== "REG") parts.push(sessionLabel(r.session));
+  return parts.filter(Boolean).join("; ");
+}
+
 async function buildAdditions(tplBuf, rows, term, dept, tbd) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(tplBuf.slice(0));
@@ -117,7 +126,7 @@ async function buildAdditions(tplBuf, rows, term, dept, tbd) {
       }
     }
     const T = (v) => (tbd && !String(v || "").trim() ? "TBD" : v);
-    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, T(r.name), String(r.cr || ""), String(r.hr || ""), r.mode === "OA" ? dayTimeText(r) : T(dayTimeText(r)), T(r.room), r.attr];
+    const vals = [r.status === "S" ? "S" : "", r.courseCode, r.section, T(r.name), String(r.cr || ""), String(r.hr || ""), r.mode === "OA" ? dayTimeText(r) : T(dayTimeText(r)), T(r.room), specialDesc(r)];
     vals.forEach((v, c) => { ws.getRow(n).getCell(c + 1).value = v; });
   });
   return toBuffer(await wb.xlsx.writeBuffer());
@@ -153,14 +162,15 @@ async function buildAnnotated(origBuf, rows, autoOn, term, tbd) {
     const ch = changedFields(r);
     const fill = r.status === "C" && r.orig.status !== "C" ? RED : YELLOW;
     const put = (k, v, isTime) => {
-      const c = row.getCell(col(k) || 0);
       if (!col(k)) return;
+      const c = row.getCell(col(k));
       c.value = v;
       paint(c, fill, isTime);
     };
     ch.forEach((k) => {
       if (k === "start" || k === "end") put(k, r[k] == null ? null : r[k] / 1440, true);
       else if (k === "status") put("status", r.status);
+      else if (k === "session") put("session", sessionLabel(r.session));
       else put(k, r[k] === "" ? (tbd && (k === "name" || k === "room") ? "TBD" : null) : r[k]);
     });
     const cm = exportComment(r, autoOn);
