@@ -38,6 +38,7 @@ function App() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [flash, setFlash] = useState(null);
   const [tourOpen, setTourOpen] = useState(false);
+  const [lastExport, setLastExport] = useState(null);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -240,14 +241,28 @@ function App() {
   };
 
   /* ---- export ---- */
+  /* Saving: the viewer's download capability when it exists, a normal browser download when the page
+     runs in its own tab, and a plain explanation when neither works (an embedded view blocks downloads). */
+  const standalone = (() => { try { return window.top === window.self; } catch (e) { return false; } })();
+  const browserDownload = (name, data) => {
+    const url = URL.createObjectURL(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+  };
+  const done = (name, how) => { setLastExport({ name, at: new Date(), how }); say(`${name} ${how === "saved" ? "saved" : "downloaded"}`); };
   const save = async (name, data) => {
-    if (!dl) return say("Saving files is not available in this view.");
-    try { await dl.save({ filename: name, data }); say(`${name} ready`); }
-    catch (e) {
-      const c = e && e.code;
-      if (c === "declined") return;
-      say(c === "host_unavailable" ? "This app cannot save files. Open the page in a browser." : `Could not save: ${(e && e.message) || c}`);
+    let api = dl;
+    if (!api && window.claude && window.claude.use) { try { api = await window.claude.use("downloads"); if (api) setDl(api); } catch (e) {} }
+    if (api) {
+      try { await api.save({ filename: name, data: data.slice(0) }); return done(name, "saved"); }
+      catch (e) {
+        const c = e && e.code;
+        if (c === "declined") return say("Save cancelled");
+        if (!standalone) return setModal({ title: "Could not save the file", body: `${(e && e.message) || c}. If this keeps happening, open the page in its own browser tab and try again.`, ok: "Close" });
+      }
     }
+    if (standalone) { browserDownload(name, data); return done(name, "downloaded"); }
+    setModal({ title: "This view can’t save files", body: "The page is embedded here, and embedded views block downloads. Open it in its own browser tab (or use the GitHub Pages version) and the export buttons will download the .xlsx directly. Your work is saved in this browser and will be there.", ok: "Close" });
   };
   const exportAdd = async () => {
     try { const sfx = addFilter === "all" ? "" : "_" + fileSafe(addFilter === "live" ? "Live" : addFilter === "standby" ? "Standby" : "Standby_" + (addFilter.slice(4) || "unassigned"));
@@ -276,7 +291,6 @@ function App() {
 
   const closeTour = () => { setTourOpen(false); try { localStorage.setItem(TOUR_KEY, "1"); } catch (e) {} };
   const drawerRow = draft || rows.find((r) => r.id === openId);
-  const canSave = !!dl;
 
   return (
     <VocabCtx.Provider value={vocab}>
@@ -305,6 +319,11 @@ function App() {
           <div className="stat"><b>{visible.length}</b><span>shown</span></div>
           <div className="stat"><b>{nAdded}</b><span>added</span></div>
           <div className="stat"><b>{nChanged}</b><span>changed</span></div>
+          <div className="exportbar" role="group" aria-label="Export">
+            <span className="flabel inl">Export</span>
+            <button className="btn small primary" onClick={() => { if (!nAdded) return setModal({ title: "No added sections yet", body: "The Additions worksheet lists sections you add. Use Add section first.", ok: "Close" }); exportAdd(); }}>Additions .xlsx{nAdded ? ` (${nAdded})` : ""}</button>
+            <button className="btn small primary" onClick={() => { if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar’s original .xlsx. Use Import proof to open it.", ok: "Close" }); exportProof(); }}>Annotated proof .xlsx{nChanged ? ` (${nChanged})` : ""}</button>
+          </div>
           <button className={"stat btnstat" + (nErr ? " bad" : "")} onClick={() => setIssuesOpen((v) => !v)} aria-expanded={issuesOpen}><b>{nErr}</b><span>{issueList.length - nErr ? `errors · ${issueList.length - nErr} notes` : "errors"}</span></button>
         </div>
         {issuesOpen ? (
@@ -368,10 +387,8 @@ function App() {
             <StandbyView rows={standbyRows} issues={issues} colors={colors} onOpen={openRow} onPatch={patch} onRename={renameRelease} onGoLive={goLive} onCopy={copyNote} onAdd={() => newDraft({ status: "S", mode: "P" })} />
           ) : (
             <ChangesView rows={rows} colors={colors} onPatch={patch} onAddNew={() => newDraft({ mode: "P" })} onRemoveAdded={del} onRevert={revert} onClearAdded={clearAdded} onClearChanges={clearChanges} flash={flash} autoOn={autoOn} setAutoOn={setAutoOn} onOpen={openRow} onExportAdd={exportAdd} onExportProof={exportProof}
-              canSave={canSave && (tab === "changes")} issues={issues} term={term} dept={dept} addFilter={addFilter} setAddFilter={setAddFilter} releases={releases} />
+              hasProof={!!proofBuf} lastExport={lastExport} issues={issues} term={term} dept={dept} addFilter={addFilter} setAddFilter={setAddFilter} releases={releases} />
           )}
-          {tab === "changes" && dl === null ? <p className="hint warn">File saving is not available in this view. Open the page in a browser to export.</p> : null}
-          {tab === "changes" && !proofBuf && ready ? <p className="hint warn">The annotated proof needs the original .xlsx. Import it to enable that export.</p> : null}
         </div>
         {drawerRow ? (
           <Drawer key={drawerRow.id} row={drawerRow} rows={rows} isNewDraft={!!draft} memory={memory} attrList={attrList}

@@ -268,7 +268,7 @@ function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive
 /* =====================================================================
    Changes tab
 ===================================================================== */
-function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNew, onRemoveAdded, onRevert, onClearAdded, onClearChanges, onExportAdd, onExportProof, canSave, issues, term, dept, addFilter, setAddFilter, releases, flash }) {
+function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNew, onRemoveAdded, onRevert, onClearAdded, onClearChanges, onExportAdd, onExportProof, hasProof, lastExport, issues, term, dept, addFilter, setAddFilter, releases, flash }) {
   const addedAll = rows.filter((r) => r.isNew && r.status !== "C");
   const addedRows = rows.filter((r) => r.isNew && addMatch(r, addFilter));
   const added = addedRows.filter((r) => r.status !== "C");
@@ -291,7 +291,7 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
             </label>) : null}
           <GridView rows={addedRows} issues={issues} colors={colors} onPatch={onPatch} onOpen={onOpen} onRemove={(r) => onRemoveAdded(r.id)} removeTitle={() => "Remove this section"}
             flash={flash} emptyText="No added sections yet." addLabel="Add section" onAddRow={onAddNew} />
-          <footer className="cfoot"><button className="btn primary" disabled={!canSave || !added.length} onClick={onExportAdd}>Export Additions (.xlsx)</button><button className="btn" disabled={!addedRows.length} onClick={onClearAdded}>Clear all</button></footer>
+          <footer className="cfoot"><button className="btn primary" disabled={!added.length} onClick={onExportAdd}>Export Additions (.xlsx)</button><button className="btn" disabled={!addedRows.length} onClick={onClearAdded}>Clear all</button>{!added.length ? <span className="why">Add a section to enable this export.</span> : <span className="why">{added.length} section{added.length === 1 ? "" : "s"} will be written.</span>}</footer>
         </section>
         <section className="card">
           <header><h3>Annotated proof</h3><span className="count">{changed.length}</span></header>
@@ -299,9 +299,10 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
           <label className="toggle"><input type="checkbox" checked={autoOn} onChange={(e) => setAutoOn(e.target.checked)} /> Write an automatic change note in Comments</label>
           <GridView rows={changed} issues={issues} colors={colors} onPatch={onPatch} onOpen={onOpen} onRemove={(r) => onRevert(r.id)} removeTitle={() => "Undo this change (restore the proof’s values)"}
             showExport autoOn={autoOn} emptyText="No changes to the proof yet. Move or edit a section, or set one to Cancel." />
-          <footer className="cfoot"><button className="btn primary" disabled={!canSave} onClick={onExportProof}>Export annotated proof (.xlsx)</button><button className="btn" disabled={!changed.length} onClick={onClearChanges}>Clear all</button></footer>
+          <footer className="cfoot"><button className="btn primary" disabled={!hasProof} onClick={onExportProof}>Export annotated proof (.xlsx)</button><button className="btn" disabled={!changed.length} onClick={onClearChanges}>Clear all</button>{!hasProof ? <span className="why warn">Import the Registrar’s .xlsx to enable this export.</span> : <span className="why">{changed.length ? `${changed.length} changed section${changed.length === 1 ? "" : "s"} highlighted.` : "No changes yet: the file will match the original."}</span>}</footer>
         </section>
       </div>
+      {lastExport ? <p className="hint ok">Last export: <b>{lastExport.name}</b> {lastExport.how === "saved" ? "saved" : "downloaded"} at {lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. Check your browser’s Downloads folder if you don’t see it.</p> : <p className="hint">Exports download as .xlsx files. The annotated proof also works with no changes.</p>}
       {bad ? <p className="hint warn">{bad} changed or added section{bad > 1 ? "s have" : " has"} errors. They still export, but review the Issues list first.</p> : null}
       <p className="hint">The annotated proof keeps the Registrar’s formatting and adds a “Change Log” sheet that lists every change and addition.</p>
     </div>

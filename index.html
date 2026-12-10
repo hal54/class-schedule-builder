@@ -180,6 +180,9 @@ textarea.cell{width:100%;resize:vertical}
 .codelist{display:flex;flex-direction:column;gap:5px}.coderow{display:flex;gap:6px;align-items:center}.coderow .cell{flex:1}
 .code{min-width:44px;font-weight:700;font-variant-numeric:tabular-nums}.code-in{max-width:80px;flex:none!important}
 .mt{font-style:normal;font-size:10px;font-weight:700;margin-left:5px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--c) 30%,var(--surface))}
+.exportbar{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.why{align-self:center;font-size:12px;color:var(--muted)}.why.warn{color:var(--warn)}
+.hint.ok{color:var(--ok)}
 
 </style>
 <div id="root"></div>
@@ -1318,7 +1321,7 @@ function StandbyView({ rows, issues, colors, onOpen, onPatch, onRename, onGoLive
   }, [rows]);
   return /* @__PURE__ */ React.createElement("div", { className: "standby" }, /* @__PURE__ */ React.createElement("div", { className: "sb-intro" }, /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("b", null, "Standby sections"), " hold their room and time but are not live. Group them into release waves, then set a wave to Active when it is ready to go live."), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: onAdd }, "+ Add standby section")), !groups.length ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "No standby sections. Add one here, or set a section\u2019s status to S.") : null, groups.map(([label, list]) => /* @__PURE__ */ React.createElement("section", { key: label || "none", className: "card sb-group" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("div", { className: "sb-title" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, label ? "Release" : "Not yet assigned"), /* @__PURE__ */ React.createElement(Combo, { kind: "releases", value: label, width: 190, placeholder: label ? "" : "Name this wave", onCommit: (v) => onRename(list.map((r) => r.id), v.trim()) }), /* @__PURE__ */ React.createElement("span", { className: "count" }, list.length)), /* @__PURE__ */ React.createElement("div", { className: "sb-actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => onCopy(label, list) }, "Copy note for Registrar"), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => onGoLive(list.map((r) => r.id), label) }, "Go live (", list.length, ")"))), /* @__PURE__ */ React.createElement("ul", { className: "clist sb-list" }, list.map((r) => /* @__PURE__ */ React.createElement("li", { key: r.id }, /* @__PURE__ */ React.createElement("span", { className: "dot", style: { background: colors[r.courseCode] || "#667" } }), /* @__PURE__ */ React.createElement("button", { className: "link", onClick: () => onOpen(r.id) }, labelOf(r)), /* @__PURE__ */ React.createElement("span", { className: "muted" }, whenOf(r), r.room ? " \xB7 " + r.room : "", r.name ? " \xB7 " + r.name : ""), r.isNew ? /* @__PURE__ */ React.createElement("span", { className: "pill amber" }, "New") : isChanged(r) ? /* @__PURE__ */ React.createElement("span", { className: "pill amber" }, "Changed") : null, /* @__PURE__ */ React.createElement(Msgs, { list: (issues.get(r.id) || []).filter((m) => m.level === "err") }), /* @__PURE__ */ React.createElement("span", { className: "spacer" }), /* @__PURE__ */ React.createElement("button", { className: "btn small", onClick: () => onGoLive([r.id], "") }, "Go live")))))));
 }
-function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNew, onRemoveAdded, onRevert, onClearAdded, onClearChanges, onExportAdd, onExportProof, canSave, issues, term, dept, addFilter, setAddFilter, releases, flash }) {
+function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNew, onRemoveAdded, onRevert, onClearAdded, onClearChanges, onExportAdd, onExportProof, hasProof, lastExport, issues, term, dept, addFilter, setAddFilter, releases, flash }) {
   const addedAll = rows.filter((r) => r.isNew && r.status !== "C");
   const addedRows = rows.filter((r) => r.isNew && addMatch(r, addFilter));
   const added = addedRows.filter((r) => r.status !== "C");
@@ -1339,7 +1342,7 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
       addLabel: "Add section",
       onAddRow: onAddNew
     }
-  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !canSave || !added.length, onClick: onExportAdd }, "Export Additions (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !addedRows.length, onClick: onClearAdded }, "Clear all"))), /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("h3", null, "Annotated proof"), /* @__PURE__ */ React.createElement("span", { className: "count" }, changed.length)), /* @__PURE__ */ React.createElement("p", { className: "sub" }, "The Registrar\u2019s original workbook with changed cells highlighted and a comment on each row."), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: autoOn, onChange: (e) => setAutoOn(e.target.checked) }), " Write an automatic change note in Comments"), /* @__PURE__ */ React.createElement(
+  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !added.length, onClick: onExportAdd }, "Export Additions (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !addedRows.length, onClick: onClearAdded }, "Clear all"), !added.length ? /* @__PURE__ */ React.createElement("span", { className: "why" }, "Add a section to enable this export.") : /* @__PURE__ */ React.createElement("span", { className: "why" }, added.length, " section", added.length === 1 ? "" : "s", " will be written."))), /* @__PURE__ */ React.createElement("section", { className: "card" }, /* @__PURE__ */ React.createElement("header", null, /* @__PURE__ */ React.createElement("h3", null, "Annotated proof"), /* @__PURE__ */ React.createElement("span", { className: "count" }, changed.length)), /* @__PURE__ */ React.createElement("p", { className: "sub" }, "The Registrar\u2019s original workbook with changed cells highlighted and a comment on each row."), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: autoOn, onChange: (e) => setAutoOn(e.target.checked) }), " Write an automatic change note in Comments"), /* @__PURE__ */ React.createElement(
     GridView,
     {
       rows: changed,
@@ -1353,7 +1356,7 @@ function ChangesView({ rows, colors, autoOn, setAutoOn, onOpen, onPatch, onAddNe
       autoOn,
       emptyText: "No changes to the proof yet. Move or edit a section, or set one to Cancel."
     }
-  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !canSave, onClick: onExportProof }, "Export annotated proof (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !changed.length, onClick: onClearChanges }, "Clear all")))), bad ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, bad, " changed or added section", bad > 1 ? "s have" : " has", " errors. They still export, but review the Issues list first.") : null, /* @__PURE__ */ React.createElement("p", { className: "hint" }, "The annotated proof keeps the Registrar\u2019s formatting and adds a \u201CChange Log\u201D sheet that lists every change and addition."));
+  ), /* @__PURE__ */ React.createElement("footer", { className: "cfoot" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", disabled: !hasProof, onClick: onExportProof }, "Export annotated proof (.xlsx)"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !changed.length, onClick: onClearChanges }, "Clear all"), !hasProof ? /* @__PURE__ */ React.createElement("span", { className: "why warn" }, "Import the Registrar\u2019s .xlsx to enable this export.") : /* @__PURE__ */ React.createElement("span", { className: "why" }, changed.length ? `${changed.length} changed section${changed.length === 1 ? "" : "s"} highlighted.` : "No changes yet: the file will match the original.")))), lastExport ? /* @__PURE__ */ React.createElement("p", { className: "hint ok" }, "Last export: ", /* @__PURE__ */ React.createElement("b", null, lastExport.name), " ", lastExport.how === "saved" ? "saved" : "downloaded", " at ", lastExport.at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }), ". Check your browser\u2019s Downloads folder if you don\u2019t see it.") : /* @__PURE__ */ React.createElement("p", { className: "hint" }, "Exports download as .xlsx files. The annotated proof also works with no changes."), bad ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, bad, " changed or added section", bad > 1 ? "s have" : " has", " errors. They still export, but review the Issues list first.") : null, /* @__PURE__ */ React.createElement("p", { className: "hint" }, "The annotated proof keeps the Registrar\u2019s formatting and adds a \u201CChange Log\u201D sheet that lists every change and addition."));
 }
 const TOUR_KEY = "sched-tour-seen-v1";
 const TOUR_STEPS = [
@@ -1471,6 +1474,7 @@ function App() {
   const [filterOpen, setFilterOpen] = useState(false);
   const [flash, setFlash] = useState(null);
   const [tourOpen, setTourOpen] = useState(false);
+  const [lastExport, setLastExport] = useState(null);
   const fileRef = useRef(null);
   const toastTimer = useRef(null);
   const saveTimer = useRef(null);
@@ -1771,16 +1775,51 @@ function App() {
     setTerm("Fall 2027");
     setProgs(null);
   };
-  const save = async (name, data) => {
-    if (!dl) return say("Saving files is not available in this view.");
+  const standalone = (() => {
     try {
-      await dl.save({ filename: name, data });
-      say(`${name} ready`);
+      return window.top === window.self;
     } catch (e) {
-      const c = e && e.code;
-      if (c === "declined") return;
-      say(c === "host_unavailable" ? "This app cannot save files. Open the page in a browser." : `Could not save: ${e && e.message || c}`);
+      return false;
     }
+  })();
+  const browserDownload = (name, data) => {
+    const url = URL.createObjectURL(new Blob([data], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4e3);
+  };
+  const done = (name, how) => {
+    setLastExport({ name, at: /* @__PURE__ */ new Date(), how });
+    say(`${name} ${how === "saved" ? "saved" : "downloaded"}`);
+  };
+  const save = async (name, data) => {
+    let api = dl;
+    if (!api && window.claude && window.claude.use) {
+      try {
+        api = await window.claude.use("downloads");
+        if (api) setDl(api);
+      } catch (e) {
+      }
+    }
+    if (api) {
+      try {
+        await api.save({ filename: name, data: data.slice(0) });
+        return done(name, "saved");
+      } catch (e) {
+        const c = e && e.code;
+        if (c === "declined") return say("Save cancelled");
+        if (!standalone) return setModal({ title: "Could not save the file", body: `${e && e.message || c}. If this keeps happening, open the page in its own browser tab and try again.`, ok: "Close" });
+      }
+    }
+    if (standalone) {
+      browserDownload(name, data);
+      return done(name, "downloaded");
+    }
+    setModal({ title: "This view can\u2019t save files", body: "The page is embedded here, and embedded views block downloads. Open it in its own browser tab (or use the GitHub Pages version) and the export buttons will download the .xlsx directly. Your work is saved in this browser and will be there.", ok: "Close" });
   };
   const exportAdd = async () => {
     try {
@@ -1823,11 +1862,16 @@ function App() {
     }
   };
   const drawerRow = draft || rows.find((r) => r.id === openId);
-  const canSave = !!dl;
   return /* @__PURE__ */ React.createElement(VocabCtx.Provider, { value: vocab }, /* @__PURE__ */ React.createElement("div", { className: "app" }, /* @__PURE__ */ React.createElement("header", { className: "band" }, /* @__PURE__ */ React.createElement("div", { className: "bandtop" }, /* @__PURE__ */ React.createElement("div", { className: "brand" }, /* @__PURE__ */ React.createElement("div", { className: "logo", "aria-hidden": true }, "\u25A6"), /* @__PURE__ */ React.createElement("div", null, /* @__PURE__ */ React.createElement("h1", null, "Schedule Builder ", /* @__PURE__ */ React.createElement("span", { className: "beta" }, "beta")), /* @__PURE__ */ React.createElement("div", { className: "bsub" }, dept ? dept + " \xB7 " : "", proofName ? proofName : "No proof loaded"))), /* @__PURE__ */ React.createElement("div", { className: "meta" }, /* @__PURE__ */ React.createElement("label", null, "Term", /* @__PURE__ */ React.createElement("input", { className: "cell", value: term, onChange: (e) => setTerm(e.target.value) })), /* @__PURE__ */ React.createElement("label", null, "Department", /* @__PURE__ */ React.createElement("input", { className: "cell", value: dept, onChange: (e) => setDept(e.target.value) }))), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("span", { className: "undo", "data-tour": "undo" }, /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canUndo, onClick: hist.undo, title: "Undo (Ctrl+Z)" }, "\u21B6 Undo"), /* @__PURE__ */ React.createElement("button", { className: "btn", disabled: !hist.canRedo, onClick: hist.redo, title: "Redo (Ctrl+Y)" }, "\u21B7 Redo")), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: () => setTourOpen(true) }, "How to use"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "settings", onClick: () => setShowSettings(true) }, "Settings"), /* @__PURE__ */ React.createElement("button", { className: "btn", "data-tour": "import", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => newDraft({ days: "", mode: "P" }) }, "+ Add section"), /* @__PURE__ */ React.createElement("input", { ref: fileRef, type: "file", accept: ".xlsx,.csv", hidden: true, onChange: (e) => {
     pickFile(e.target.files[0]);
     e.target.value = "";
-  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist", "data-tour": "tabs" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "data-tour": "tab-" + k, "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters", "data-tour": "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
+  } }))), /* @__PURE__ */ React.createElement("div", { className: "stats" }, /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, visible.length), /* @__PURE__ */ React.createElement("span", null, "shown")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nAdded), /* @__PURE__ */ React.createElement("span", null, "added")), /* @__PURE__ */ React.createElement("div", { className: "stat" }, /* @__PURE__ */ React.createElement("b", null, nChanged), /* @__PURE__ */ React.createElement("span", null, "changed")), /* @__PURE__ */ React.createElement("div", { className: "exportbar", role: "group", "aria-label": "Export" }, /* @__PURE__ */ React.createElement("span", { className: "flabel inl" }, "Export"), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => {
+    if (!nAdded) return setModal({ title: "No added sections yet", body: "The Additions worksheet lists sections you add. Use Add section first.", ok: "Close" });
+    exportAdd();
+  } }, "Additions .xlsx", nAdded ? ` (${nAdded})` : ""), /* @__PURE__ */ React.createElement("button", { className: "btn small primary", onClick: () => {
+    if (!proofBuf) return setModal({ title: "Import the proof first", body: "The annotated proof is built from the Registrar\u2019s original .xlsx. Use Import proof to open it.", ok: "Close" });
+    exportProof();
+  } }, "Annotated proof .xlsx", nChanged ? ` (${nChanged})` : "")), /* @__PURE__ */ React.createElement("button", { className: "stat btnstat" + (nErr ? " bad" : ""), onClick: () => setIssuesOpen((v) => !v), "aria-expanded": issuesOpen }, /* @__PURE__ */ React.createElement("b", null, nErr), /* @__PURE__ */ React.createElement("span", null, issueList.length - nErr ? `errors \xB7 ${issueList.length - nErr} notes` : "errors"))), issuesOpen ? /* @__PURE__ */ React.createElement("div", { className: "issues" }, issueList.length ? issueList.map((i, k) => /* @__PURE__ */ React.createElement("button", { key: k, className: "issue " + i.level, onClick: () => openRow(i.id) }, /* @__PURE__ */ React.createElement("b", null, i.label), " ", i.msg)) : /* @__PURE__ */ React.createElement("div", { className: "muted" }, "No issues found.")) : null), /* @__PURE__ */ React.createElement("nav", { className: "tabs", role: "tablist", "data-tour": "tabs" }, [["calendar", "Calendar", visible.length], ["sections", "Sections", visible.length], ["standby", "Standby", standbyRows.length], ["changes", "Changes", nAdded + nChanged]].map(([k, l, n]) => /* @__PURE__ */ React.createElement("button", { key: k, role: "tab", "data-tour": "tab-" + k, "aria-selected": tab === k, className: tab === k ? "on" : "", onClick: () => setTab(k) }, l, /* @__PURE__ */ React.createElement("span", { className: "badge" }, n)))), /* @__PURE__ */ React.createElement("div", { className: "filters", "data-tour": "filters" }, /* @__PURE__ */ React.createElement("div", { className: "chips" }, chipProgs.map((p) => /* @__PURE__ */ React.createElement(Chip, { key: p, on: activeProgs.includes(p), onClick: () => setProgs(activeProgs.includes(p) ? activeProgs.filter((x) => x !== p) : [...activeProgs, p]) }, p, " ", /* @__PURE__ */ React.createElement("i", null, allProgs[p] || 0)))), /* @__PURE__ */ React.createElement("button", { type: "button", className: "btn small fbtn" + (activeRules.length ? " on" : ""), "aria-expanded": filterOpen, onClick: () => {
     setFilterOpen((v) => !v);
     if (!filter.rules.length) setFilter((f) => ({ ...f, rules: [newRule()] }));
   } }, "\u26B2 Filter", activeRules.length ? /* @__PURE__ */ React.createElement("span", { className: "badge" }, activeRules.length) : null), /* @__PURE__ */ React.createElement("input", { className: "cell search", type: "search", placeholder: "Search course, room, instructor", value: query, onChange: (e) => setQuery(e.target.value) }), /* @__PURE__ */ React.createElement("div", { className: "seg small", role: "group", "aria-label": "Standby sections" }, [["show", "All"], ["hide", "Live only"], ["only", "Standby only"]].map(([k, l]) => /* @__PURE__ */ React.createElement("button", { key: k, type: "button", className: sbMode === k ? "on" : "", "aria-pressed": sbMode === k, onClick: () => setSbMode(k) }, l))), /* @__PURE__ */ React.createElement("label", { className: "toggle" }, /* @__PURE__ */ React.createElement("input", { type: "checkbox", checked: showCx, onChange: (e) => setShowCx(e.target.checked) }), " Show cancelled")), filterOpen ? /* @__PURE__ */ React.createElement(FilterPanel, { filter, setFilter, attrOptions: attrList, onClose: () => setFilterOpen(false), matchCount: visible.length, total: visibleBase.length }) : null, !filterOpen && activeRules.length ? /* @__PURE__ */ React.createElement("div", { className: "fchips" }, activeRules.map((x) => /* @__PURE__ */ React.createElement("span", { key: x.id, className: "tag-chip" }, ruleText(x), /* @__PURE__ */ React.createElement("button", { type: "button", "aria-label": "Remove filter", onClick: () => setFilter((f) => ({ ...f, rules: f.rules.filter((y) => y.id !== x.id) })) }, "\u2715"))), /* @__PURE__ */ React.createElement("span", { className: "muted" }, filter.mode === "or" ? "match any" : "match all", " \xB7 ", visible.length, " of ", visibleBase.length), /* @__PURE__ */ React.createElement("button", { className: "mini", onClick: () => setFilter((f) => ({ ...f, rules: [] })) }, "Clear")) : null, err ? /* @__PURE__ */ React.createElement("div", { className: "banner" }, err) : null, /* @__PURE__ */ React.createElement("main", { className: "main" + (drawerRow ? " withdrawer" : "") }, /* @__PURE__ */ React.createElement("div", { className: "pane" }, !ready ? /* @__PURE__ */ React.createElement("div", { className: "empty" }, "Loading\u2026") : !rows.length ? /* @__PURE__ */ React.createElement("div", { className: "welcome" }, /* @__PURE__ */ React.createElement("h2", null, "Start with the Registrar\u2019s proof"), /* @__PURE__ */ React.createElement("p", null, "Import your department\u2019s pre-printed proof (.xlsx or .csv). Plan on the calendar, then export the Additions worksheet and an annotated copy of the proof."), /* @__PURE__ */ React.createElement("ol", null, /* @__PURE__ */ React.createElement("li", null, "Import the proof from the Registrar."), /* @__PURE__ */ React.createElement("li", null, "Choose your department\u2019s program acronyms in Settings."), /* @__PURE__ */ React.createElement("li", null, "Move, edit and add sections. Everything saves in this browser.")), /* @__PURE__ */ React.createElement("div", { className: "actions" }, /* @__PURE__ */ React.createElement("button", { className: "btn primary", onClick: () => fileRef.current && fileRef.current.click() }, "Import proof"), /* @__PURE__ */ React.createElement("button", { className: "btn", onClick: loadSample }, "Try the sample (Media Arts & Technology)"))) : tab === "calendar" ? /* @__PURE__ */ React.createElement(
@@ -1859,7 +1903,8 @@ function App() {
       onOpen: openRow,
       onExportAdd: exportAdd,
       onExportProof: exportProof,
-      canSave: canSave && tab === "changes",
+      hasProof: !!proofBuf,
+      lastExport,
       issues,
       term,
       dept,
@@ -1867,7 +1912,7 @@ function App() {
       setAddFilter,
       releases
     }
-  ), tab === "changes" && dl === null ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, "File saving is not available in this view. Open the page in a browser to export.") : null, tab === "changes" && !proofBuf && ready ? /* @__PURE__ */ React.createElement("p", { className: "hint warn" }, "The annotated proof needs the original .xlsx. Import it to enable that export.") : null), drawerRow ? /* @__PURE__ */ React.createElement(
+  )), drawerRow ? /* @__PURE__ */ React.createElement(
     Drawer,
     {
       key: drawerRow.id,

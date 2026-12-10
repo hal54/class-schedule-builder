@@ -176,3 +176,6 @@ textarea.cell{width:100%;resize:vertical}
 .codelist{display:flex;flex-direction:column;gap:5px}.coderow{display:flex;gap:6px;align-items:center}.coderow .cell{flex:1}
 .code{min-width:44px;font-weight:700;font-variant-numeric:tabular-nums}.code-in{max-width:80px;flex:none!important}
 .mt{font-style:normal;font-size:10px;font-weight:700;margin-left:5px;padding:0 4px;border-radius:4px;background:color-mix(in srgb,var(--c) 30%,var(--surface))}
+.exportbar{display:flex;gap:6px;align-items:center;margin-left:auto;flex-wrap:wrap}
+.why{align-self:center;font-size:12px;color:var(--muted)}.why.warn{color:var(--warn)}
+.hint.ok{color:var(--ok)}
